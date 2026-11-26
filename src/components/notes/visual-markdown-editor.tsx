@@ -13,6 +13,7 @@ import { languages } from "@codemirror/language-data";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { startCompletion } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
+import { tolerantBoldLabels } from "@/features/notes/editor/tolerant-bold-labels";
 import { NoteOutline } from "@/components/notes/note-outline";
 import type { NoteSelection } from "@/components/notes/note-ai-assistant";
 import {
@@ -598,7 +599,7 @@ export function VisualMarkdownEditor({
       markdownExtension({
         base: markdownLanguage,
         codeLanguages: languages,
-        extensions: [GFM],
+        extensions: [GFM, tolerantBoldLabels],
         addKeymap: false,
         pasteURLAsLink: true,
         completeHTMLTags: false,

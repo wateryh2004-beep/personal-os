@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeSanitize from "rehype-sanitize";
 import { remarkNoteColors } from "@/features/notes/editor/note-color-syntax";
+import { remarkTolerantBoldLabels } from "@/features/notes/editor/tolerant-bold-labels";
 import { noteColorSanitizeSchema } from "@/features/notes/editor/note-color-sanitize";
 import { notePortableColorCss } from "@/features/notes/editor/note-color-print";
 
@@ -36,7 +37,7 @@ type HtmlTree = { type: string; tagName?: string; value?: string; properties?: R
 const tags = new Set(["a", "span", "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "del", "code", "pre", "blockquote", "ol", "ul", "li", "table", "thead", "tbody", "tr", "th", "td", "img", "input"]);
 const attrs = new Set(["href", "src", "alt", "title", "className", "dataNoteTone", "dataNoteCalloutHeading", "start", "align", "type", "checked", "disabled", "colSpan", "rowSpan"]);
 const voidElements = new Set(["br", "hr", "img", "input"]);
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkNoteColors).use(remarkRehype).use(rehypeSanitize, noteColorSanitizeSchema);
+const processor = unified().use(remarkParse).use(remarkGfm).use(remarkTolerantBoldLabels).use(remarkNoteColors).use(remarkRehype).use(rehypeSanitize, noteColorSanitizeSchema);
 
 function safeUrl(value: string) {
   return /^(https?:\/\/|mailto:|#)/i.test(value) ||
@@ -64,7 +65,7 @@ function serializeNode(node: HtmlTree): string {
 export function renderPortableNoteHtml(title: string, markdown: string, preview = false): string {
   const safeTitle = escapeHtml(title.trim() || "无标题笔记");
   const mdast = processor.parse(markdown);
-  const hast = processor.runSync(mdast);
+  const hast = processor.runSync(mdast, markdown);
   const body = serializeNode(hast as unknown as HtmlTree);
   const help = preview ? '<aside class="print-help">可使用浏览器“打印 / 保存为 PDF”，得到可选择文字的 PDF。请检查长表格和分页。</aside>' : "";
   return "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +

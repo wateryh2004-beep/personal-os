@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
 import { isInternalEntityHref } from "@/features/links/parser";
 import { remarkNoteColors } from "@/features/notes/editor/note-color-syntax";
+import { remarkTolerantBoldLabels } from "@/features/notes/editor/tolerant-bold-labels";
 import { noteColorElement, noteCalloutHeading, noteColorSanitizeSchema } from "@/features/notes/editor/note-color-sanitize";
 
 /**
@@ -19,7 +20,7 @@ export function EntityMarkdown({ body, className, headingOffset = 0, sourcePosit
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={noteColors ? [remarkGfm, remarkNoteColors] : [remarkGfm]}
+        remarkPlugins={noteColors ? [remarkGfm, remarkTolerantBoldLabels, remarkNoteColors] : [remarkGfm]}
         rehypePlugins={noteColors ? [[rehypeSanitize, noteColorSanitizeSchema]] : [rehypeSanitize]}
         components={{
           h1: ({ children, node }) => createElement(`h${Math.min(6, 1 + headingOffset)}`, { ...source(node), className: "mb-3 mt-1 text-2xl font-semibold tracking-tight text-[var(--text-primary)]" }, children),
