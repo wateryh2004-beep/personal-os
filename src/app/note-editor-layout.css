@@ -132,38 +132,74 @@
   overscroll-behavior-inline:contain;
 }
 .cm-note-table {
-  width:max-content;
-  min-width:100%;
+  width:100%;
+  min-width:var(--cm-note-table-min-width,110px);
   border-collapse:collapse;
   table-layout:auto;
   font-size:14px;
   line-height:1.55;
 }
 .cm-note-table :is(th,td) {
+  box-sizing:border-box;
   min-width:110px;
-  max-width:280px;
   padding:0;
   border:1px solid var(--separator);
   text-align:left;
   vertical-align:top;
   overflow-wrap:anywhere;
+  white-space:pre-wrap;
 }
-.cm-note-table thead th { background:var(--surface-control); font-weight:600; }
+.cm-note-table thead th { position:relative; background:var(--surface-control); font-weight:600; }
+.cm-note-table[data-manual-widths] { table-layout:fixed; }
+.cm-note-table-resize {
+  position:absolute;
+  z-index:2;
+  top:0;
+  bottom:0;
+  right:-4px;
+  width:9px;
+  padding:0;
+  border:0;
+  background:transparent;
+  cursor:col-resize;
+  touch-action:none;
+}
+.cm-note-table-resize:hover,
+.cm-note-table-resize:focus-visible { background:var(--accent); opacity:.65; outline:0; }
 .cm-note-table :is(th,td)[data-align="center"] { text-align:center; }
 .cm-note-table :is(th,td)[data-align="right"] { text-align:right; }
-.cm-note-table .cm-note-table-cell-input {
+.cm-note-table-cell {
+  position:relative;
+  min-width:0;
+}
+/* The in-flow mirror participates in native table auto layout. It shares the
+   textarea's metrics and grows with wrapped text without a JS measurement loop. */
+.cm-note-table :is(.cm-note-table-cell-mirror,.cm-note-table-cell-input) {
+  box-sizing:border-box;
   display:block;
-  width:100%;
   min-width:0;
   min-height:38px;
   border:0;
   border-radius:0;
   padding:8px 10px;
+  font:inherit;
+  text-align:inherit;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.cm-note-table-cell-mirror { visibility:hidden; }
+.cm-note-table .cm-note-table-cell-input {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  margin:0;
   background:transparent;
   color:var(--text-primary);
-  font:inherit;
-  font-size:14px;
-  text-align:inherit;
+  resize:none;
+  overflow:hidden;
+  appearance:none;
 }
 .cm-note-table-align {
   display:block;
@@ -180,7 +216,7 @@
   padding:4px 7px;
 }
 .cm-note-table-align:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-.cm-note-table :is(th,td):not(:has(input)) { padding:9px 12px; }
+.cm-note-table :is(th,td):not(:has(.cm-note-table-cell-input)) { padding:8px 10px; }
 .cm-note-table-hint {
   display:block;
   padding:6px 10px;
@@ -191,7 +227,8 @@
 
 @media(max-width:767px) {
   .cm-note-table-action, .cm-note-table-align { min-height:44px; }
-  .cm-note-table .cm-note-table-cell-input { min-height:44px; font-size:16px; }
+  .cm-note-table { font-size:16px; }
+  .cm-note-table :is(.cm-note-table-cell-input,.cm-note-table-cell-mirror) { min-height:44px; }
   .notes-editor-surface .notes-editor-title-row { min-height:52px; }
   .notes-editor-surface .notes-editor-title-row :is(.notes-title-input,.notes-reading-title) { font-size:28px; }
   .notes-editor-surface .life-markdown-toolbar { min-height:48px; padding-block:2px; }

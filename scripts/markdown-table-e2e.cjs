@@ -37,13 +37,47 @@ const out = "test-results/markdown-tables";
         const source = page.getByTestId("markdown-source");
         assert.ok((await source.textContent()).includes("| 项目 | 指标 |\n| 一 |"), "opening a note does not auto-rewrite invalid Markdown");
 
-        const grade = tables.first().locator("input[data-row='0'][data-column='1']");
+        const longCell = tables.first().locator("textarea[data-row='1'][data-column='2']");
+        const originalLayout = await longCell.evaluate(cell => ({
+          height: cell.clientHeight, scrollHeight: cell.scrollHeight,
+          width: cell.clientWidth, scrollWidth: cell.scrollWidth,
+        }));
+        const shortCell = tables.first().locator("textarea[data-row='0'][data-column='0']");
+        assert.ok(originalLayout.height > await shortCell.evaluate(cell => cell.clientHeight), "prose wraps and grows the cell");
+        assert.ok(originalLayout.scrollHeight <= originalLayout.height + 1, "all wrapped lines are visible");
+        assert.ok(originalLayout.scrollWidth <= originalLayout.width + 1, "cell text never requires horizontal scrolling");
+        if (width === 1440) {
+          const headerWidths = () => tables.first().locator("thead th").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+          const before = await headerWidths();
+          assert.ok(before[2] > before[0], "long-text column receives more available width");
+          const handle = tables.first().getByRole("button", { name: "调整第 2、3 列宽" });
+          await handle.focus();
+          await handle.press("ArrowRight");
+          const after = await headerWidths();
+          assert.ok(after[1] > before[1] + 3 && after[2] < before[2] - 3, "keyboard adjusts adjacent column widths");
+          await handle.press("Home");
+          assert.ok(Math.abs((await headerWidths())[1] - before[1]) < 2, "Home restores automatic width");
+        }
+
+        const grade = tables.first().locator("textarea[data-row='0'][data-column='1']");
         await grade.fill("96");
         await page.waitForFunction(() => document.querySelector('[data-testid="markdown-source"]')?.textContent?.includes("| 甲 | 96 |"));
         assert.equal(await grade.inputValue(), "96");
+        const initialHeight = await longCell.evaluate(cell => cell.clientHeight);
+        const longer = (await longCell.inputValue()) + "补充需要完整展示的详细信息。".repeat(16);
+        await longCell.fill(longer);
+        await page.waitForFunction(() => {
+          const cell = document.querySelector(".cm-note-table-widget textarea[data-row='1'][data-column='2']");
+          return cell && cell.scrollHeight <= cell.clientHeight + 1 && cell.clientHeight > 100;
+        });
+        assert.ok(await longCell.evaluate(cell => cell.clientHeight) > initialHeight, "row grows during editing");
+        assert.ok((await source.textContent()).includes(longer), "soft wrapping preserves source content");
+        await longCell.press("Control+z");
+        await page.waitForFunction(() => !document.querySelector('[data-testid="markdown-source"]')?.textContent?.includes("补充需要完整展示的详细信息。"));
+
         assert.ok((await source.textContent()).includes("| :--- | ---: | :---: |"), "valid table retains existing alignment");
 
-        const malformedCell = tables.nth(1).locator("input[data-row='0'][data-column='1']");
+        const malformedCell = tables.nth(1).locator("textarea[data-row='0'][data-column='1']");
         await malformedCell.fill("7|8");
         await page.waitForFunction(() => document.querySelector('[data-testid="markdown-source"]')?.textContent?.includes("7\\|8"));
         assert.ok((await source.textContent()).includes("| --- | --- | --- |"), "first edit repairs malformed table for portable GFM");
@@ -61,7 +95,7 @@ const out = "test-results/markdown-tables";
         await tables.first().getByRole("button", { name: "删除末列" }).click();
         assert.equal(await tables.first().locator("thead th").count(), 3);
         const gridPasted = await page.evaluate(() => {
-          const input = document.querySelector('.cm-note-table-widget input[data-row="0"][data-column="0"]');
+          const input = document.querySelector('.cm-note-table-widget textarea[data-row="0"][data-column="0"]');
           if (!input) return false;
           const data = new DataTransfer();
           data.setData("text/plain", "新\t88\n丙\t90");

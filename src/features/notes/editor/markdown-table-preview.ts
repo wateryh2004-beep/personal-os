@@ -40,6 +40,79 @@ function actionButton(label: string, onClick: () => void): HTMLButtonElement {
   return button;
 }
 
+// A hidden, in-flow text mirror supplies intrinsic column widths and line
+// heights. The textarea overlays it, so native editing/IME never clips prose.
+function syncCellMirror(input: HTMLTextAreaElement) {
+  const mirror = input.previousElementSibling;
+  if (mirror) mirror.textContent = input.value + "\u200b";
+}
+
+const MIN_COLUMN_WIDTH = 110;
+
+function installColumnResize(view: EditorView, table: HTMLTableElement, header: HTMLTableRowElement) {
+  const columns = Array.from(table.querySelectorAll("col"));
+  const cells = Array.from(header.cells);
+  const measure = () => cells.map(cell => cell.getBoundingClientRect().width);
+  const resize = (index: number, initial: number[], delta: number) => {
+    const total = initial.reduce((sum, width) => sum + width, 0);
+    if (!total) return;
+    const change = Math.max(MIN_COLUMN_WIDTH - initial[index],
+      Math.min(initial[index + 1] - MIN_COLUMN_WIDTH, delta));
+    if (Math.abs(delta) < 0.5 && !table.dataset.manualWidths) return;
+    const widths = initial.map((width, i) => i === index ? width + change :
+      i === index + 1 ? width - change : width);
+    const fractions = widths.map(width => width / total);
+    table.dataset.manualWidths = "true";
+    columns.forEach((column, i) => { column.style.width = (fractions[i] * 100) + "%"; });
+    // Keep each manually sized column usable even if the editor narrows.
+    table.style.setProperty("--cm-note-table-min-width", Math.ceil(MIN_COLUMN_WIDTH / Math.min(...fractions)) + "px");
+    view.requestMeasure();
+  };
+  const reset = () => {
+    delete table.dataset.manualWidths;
+    columns.forEach(column => { column.style.removeProperty("width"); });
+    table.style.setProperty("--cm-note-table-min-width", (columns.length * MIN_COLUMN_WIDTH) + "px");
+    view.requestMeasure();
+  };
+
+  cells.slice(0, -1).forEach((cell, index) => {
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "cm-note-table-resize";
+    handle.setAttribute("aria-label", "调整第 " + (index + 1) + "、" + (index + 2) + " 列宽");
+    handle.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight Home");
+    handle.title = "拖动调整列宽，双击恢复自动列宽；方向键微调，Home 恢复";
+    let drag: { pointerId: number; x: number; widths: number[] } | null = null;
+    handle.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      drag = { pointerId: event.pointerId, x: event.clientX, widths: measure() };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", event => {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      resize(index, drag.widths, event.clientX - drag.x);
+    });
+    const endDrag = (event: PointerEvent) => {
+      if (drag?.pointerId !== event.pointerId) return;
+      drag = null;
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+    handle.addEventListener("lostpointercapture", endDrag);
+    handle.addEventListener("dblclick", event => { event.preventDefault(); reset(); });
+    handle.addEventListener("keydown", event => {
+      if (event.key === "Home") { event.preventDefault(); reset(); }
+      else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        resize(index, measure(), (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 32 : 8));
+      }
+    });
+    cell.append(handle);
+  });
+}
+
 function renderCell(
   view: EditorView,
   root: HTMLDivElement,
@@ -55,9 +128,17 @@ function renderCell(
     element.textContent = text;
     return element;
   }
-  const input = document.createElement("input");
-  input.type = "text";
+  const cell = document.createElement("div");
+  cell.className = "cm-note-table-cell";
+  const mirror = document.createElement("span");
+  mirror.className = "cm-note-table-cell-mirror";
+  mirror.setAttribute("aria-hidden", "true");
+  const input = document.createElement("textarea");
+  input.rows = 1;
+  input.wrap = "soft";
   input.value = text;
+  cell.append(mirror, input);
+  syncCellMirror(input);
   input.spellcheck = false;
   input.className = "cm-note-table-cell-input";
   input.setAttribute("aria-label", (row === -1 ? "表头" : "第 " + (row + 1) + " 行") + "第 " + (column + 1) + " 列");
@@ -67,6 +148,11 @@ function renderCell(
   const commitInput = () => {
     const table = locateTable(view, root);
     if (!table) return;
+    // Keep explicit pasted line breaks in the same portable form used by the
+    // Markdown cell serializer; visual soft wrapping never modifies the source.
+    const normalized = input.value.replace(/\r\n?|\n/g, "<br>");
+    if (input.value !== normalized) input.value = normalized;
+    syncCellMirror(input);
     // Browser IME can emit both compositionend and a trailing input event.
     // A no-op must not create another CodeMirror undo step or reset the caret.
     const currentValue = row === -1 ? table.header[column] : table.rows[row]?.[column];
@@ -79,8 +165,8 @@ function renderCell(
     // focus/caret without returning focus to the underlying Markdown source.
     if (wasFocused) queueMicrotask(() => {
       if (document.activeElement === input) return;
-      const newCell = view.dom.querySelector<HTMLInputElement>(
-        '.cm-note-table-widget[data-table-from="' + table.from + '"] input[data-row="' +
+      const newCell = view.dom.querySelector<HTMLTextAreaElement>(
+        '.cm-note-table-widget[data-table-from="' + table.from + '"] textarea[data-row="' +
         row + '"][data-column="' + column + '"]',
       );
       if (newCell) {
@@ -101,8 +187,8 @@ function renderCell(
     event.preventDefault();
     writeChange(view, change);
     requestAnimationFrame(() => {
-      const cell = view.dom.querySelector<HTMLInputElement>(
-        '.cm-note-table-widget[data-table-from="' + table.from + '"] input[data-row="' +
+      const cell = view.dom.querySelector<HTMLTextAreaElement>(
+        '.cm-note-table-widget[data-table-from="' + table.from + '"] textarea[data-row="' +
         row + '"][data-column="' + column + '"]',
       );
       cell?.focus({ preventScroll: true });
@@ -110,8 +196,12 @@ function renderCell(
   });
   input.addEventListener("compositionstart", () => { composing = true; });
   input.addEventListener("compositionend", () => { composing = false; commitInput(); });
-  input.addEventListener("input", () => { if (!composing) commitInput(); });
+  input.addEventListener("input", () => {
+    syncCellMirror(input);
+    if (!composing) commitInput();
+  });
   input.addEventListener("keydown", event => {
+    if (composing || event.isComposing) return;
     if ((event.metaKey || event.ctrlKey) && (event.key.toLowerCase() === "z" || (!event.metaKey && event.key.toLowerCase() === "y"))) {
       event.preventDefault();
       const caret = input.selectionStart;
@@ -119,8 +209,8 @@ function renderCell(
       const changed = isRedo ? redo(view) : undo(view);
       if (changed) requestAnimationFrame(() => {
         if (!view.dom.isConnected) return;
-        const next = view.dom.querySelector<HTMLInputElement>(
-          '.cm-note-table-widget[data-table-from="' + root.dataset.tableFrom + '"] input[data-row="' +
+        const next = view.dom.querySelector<HTMLTextAreaElement>(
+          '.cm-note-table-widget[data-table-from="' + root.dataset.tableFrom + '"] textarea[data-row="' +
           row + '"][data-column="' + column + '"]',
         );
         if (next) {
@@ -146,7 +236,7 @@ function renderCell(
     event.preventDefault();
     const table = locateTable(view, root);
     if (!table) return;
-    const cells = Array.from(root.querySelectorAll<HTMLInputElement>(".cm-note-table-cell-input"));
+    const cells = Array.from(root.querySelectorAll<HTMLTextAreaElement>(".cm-note-table-cell-input"));
     const current = cells.indexOf(input);
     const delta = event.key === "Enter" ? table.width : event.shiftKey ? -1 : 1;
     const next = cells[current + delta];
@@ -156,8 +246,8 @@ function renderCell(
     } else if (delta > 0) {
       writeChange(view, addMarkdownTableRow(table));
       requestAnimationFrame(() => {
-        const newCell = view.dom.querySelector<HTMLInputElement>(
-          '.cm-note-table-widget[data-table-from="' + table.from + '"] input[data-row="' +
+        const newCell = view.dom.querySelector<HTMLTextAreaElement>(
+          '.cm-note-table-widget[data-table-from="' + table.from + '"] textarea[data-row="' +
           table.rows.length + '"][data-column="' + (event.key === "Enter" ? column : 0) + '"]',
         );
         newCell?.focus({ preventScroll: true });
@@ -167,7 +257,7 @@ function renderCell(
       view.focus();
     }
   });
-  element.append(input);
+  element.append(cell);
   return element;
 }
 
@@ -183,22 +273,28 @@ class MarkdownTableWidget extends WidgetType {
 
   updateDOM(dom: HTMLElement) {
     if (!(dom instanceof HTMLDivElement)) return false;
-    const inputs = dom.querySelectorAll<HTMLInputElement>(".cm-note-table-cell-input");
+    const inputs = dom.querySelectorAll<HTMLTextAreaElement>(".cm-note-table-cell-input");
     const expected = (this.table.rows.length + 1) * this.table.width;
     const oldHint = Boolean(dom.querySelector(".cm-note-table-hint"));
     // A repaired malformed table must remove its recovery hint. Recreate DOM
     // when the table's structure or canonical status changes.
-    if (this.sourcePreview || inputs.length !== expected || oldHint === this.table.canonical) return false;
+    if (this.sourcePreview || inputs.length !== expected || oldHint === this.table.canonical ||
+        dom.querySelectorAll("thead th").length !== this.table.width ||
+        dom.querySelectorAll("tbody tr").length !== this.table.rows.length) return false;
     dom.dataset.tableFrom = String(this.table.from);
     const values = [this.table.header, ...this.table.rows].flat();
     dom.querySelectorAll<HTMLSelectElement>(".cm-note-table-align").forEach((select, column) => {
       select.value = this.table.alignment[column] ?? "";
+    });
+    dom.querySelectorAll<HTMLTableCellElement>(".cm-note-table :is(th,td)").forEach(cell => {
+      cell.dataset.align = this.table.alignment[Number(cell.dataset.column)] ?? "";
     });
     inputs.forEach((input, index) => {
       if (input.value === values[index]) return;
       const focused = document.activeElement === input;
       const start = input.selectionStart, end = input.selectionEnd;
       input.value = values[index];
+      syncCellMirror(input);
       if (focused && start !== null && end !== null) {
         input.setSelectionRange(Math.min(start, input.value.length), Math.min(end, input.value.length));
       }
@@ -274,6 +370,10 @@ class MarkdownTableWidget extends WidgetType {
     scroll.className = "cm-note-table-scroll";
     const tableElement = document.createElement("table");
     tableElement.className = "cm-note-table";
+    tableElement.style.setProperty("--cm-note-table-min-width", (this.table.width * MIN_COLUMN_WIDTH) + "px");
+    const colgroup = document.createElement("colgroup");
+    this.table.header.forEach(() => colgroup.append(document.createElement("col")));
+    tableElement.append(colgroup);
     const head = document.createElement("thead");
     const headerRow = document.createElement("tr");
     this.table.header.forEach((cell, column) => {
@@ -301,6 +401,7 @@ class MarkdownTableWidget extends WidgetType {
     });
     head.append(headerRow);
     tableElement.append(head);
+    if (!this.sourcePreview) installColumnResize(view, tableElement, headerRow);
     const body = document.createElement("tbody");
     this.table.rows.forEach((values, row) => {
       const tr = document.createElement("tr");
