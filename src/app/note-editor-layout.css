@@ -453,7 +453,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   border-collapse: collapse;
   table-layout: auto;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .cm-note-table :is(th, td) {
   box-sizing: border-box;
@@ -499,7 +499,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   min-height: 38px;
   border: 0;
   border-radius: 0;
-  padding: 9px 10px;
+  padding: 8px 10px;
   font: inherit;
   letter-spacing: 0;
   text-align: inherit;
@@ -772,7 +772,9 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   .cm-note-table :is(.cm-note-table-cell-input, .cm-note-table-cell-mirror) { min-height: 44px; }
   .notes-editor-surface .notes-editor-toolbar { padding-top: 16px; padding-bottom: 24px; scrollbar-gutter: auto; }
   .notes-editor-surface .notes-editor-title-row { min-height: 40px; }
-  .notes-editor-surface .notes-editor-title-row :is(.notes-title-input, .notes-reading-title) { font-size: 28px; }
+  .notes-editor-surface .notes-editor-title-row :is(.notes-title-input, .notes-reading-title),
+  .notes-editor-surface .note-editable-title-anchor { font-size: 28px; }
+  .life-codemirror .cm-content { padding-inline: 0; }
   .notes-editor-surface .life-codemirror .cm-content { padding-top: 0; }
   .notes-editor-surface .cm-note-selection-toolbar { max-width: calc(100vw - 24px); padding: 4px; }
   .notes-editor-surface .cm-note-selection-toolbar button { min-height: 40px; min-width: 40px; }
