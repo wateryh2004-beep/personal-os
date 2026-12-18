@@ -121,6 +121,7 @@ async function capture(page, path) {
       if (width < 768) {
         assert.ok((await secondNoteLink.boundingBox()).height >= 44);
       }
+      await page.keyboard.press('Tab');
       await secondNoteLink.focus();
       await assertContainedFocusRing(secondNoteLink);
       await capture(page, `${out}/quick-open-${width}.png`);

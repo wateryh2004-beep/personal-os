@@ -359,7 +359,7 @@ function NotesNavigator({ folders, notes, documentView, onNavigate }: { folders:
   );
 
   const navLinkClass = (active: boolean) =>
-    `pressable flex h-11 md:h-[34px] items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors ui-transition ${
+    `pressable flex h-11 md:h-[34px] items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors ui-transition focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
       active
         ? "bg-[var(--notes-nav-active)] font-medium text-[var(--text-primary)] [&>svg]:text-[var(--accent)]"
         : "text-[var(--text-secondary)] hover:bg-[var(--notes-nav-hover)] hover:text-[var(--text-primary)]"
