@@ -19,8 +19,8 @@ describe("mobile workspace geometry ownership", () => {
 
   it("reserves a separate close-control area in the mobile Notes navigator", () => {
     const source = read("src/components/notes/notes-workspace-shell.tsx");
-    expect(source).toContain('className={onNavigate ? "mr-[52px]" : undefined}');
-    expect(source).toContain('className={onNavigate ? "size-11" : undefined}');
+    expect(source).toContain('onNavigate ? "mr-[52px]');
+    expect(source).toContain('onNavigate ? "size-11');
   });
 
   it("does not apply full-screen blur to dialog or sheet scrims", () => {

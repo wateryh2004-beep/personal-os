@@ -5,9 +5,9 @@ import { workbenchComparable, workbenchDragMime, workbenchRefKey, type Workbench
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useWorkbench } from "./workbench-context";
 export { useWorkbench } from "./workbench-context";
-export type WorkbenchRecordProps = { entity: WorkbenchRef; title: string; group: string; children: ReactNode; className?: string; selectable?: boolean; draggable?: boolean };
+export type WorkbenchRecordProps = { entity: WorkbenchRef; title: string; group: string; children: ReactNode; className?: string; selectable?: boolean; draggable?: boolean; hideInlineActions?: boolean };
 /** Keep the normal record link intact. Only the dedicated handle starts a ref-only drag. */
-export function WorkbenchRecord({ entity, title, group, children, className = "", selectable = true, draggable = true }: WorkbenchRecordProps) {
+export function WorkbenchRecord({ entity, title, group, children, className = "", selectable = true, draggable = true, hideInlineActions = false }: WorkbenchRecordProps) {
   const workbench = useWorkbench();
   const element = useRef<HTMLDivElement>(null);
   const { kind, id, investmentType } = entity;
@@ -24,7 +24,7 @@ export function WorkbenchRecord({ entity, title, group, children, className = ""
       if (event.key === " ") { event.preventDefault(); workbench.openPreview(entity, group, event.currentTarget); }
     }}>
     <div className="workbench-record-body">{children}</div>
-    <div className="workbench-record-actions" aria-label={`${title}的工作台操作`}>
+    {!hideInlineActions ? <div className="workbench-record-actions" aria-label={`${title}的工作台操作`}>
       {selectable ? <label className="workbench-select-control"><input type="checkbox" aria-label={`选择 ${title}`} checked={selected} onChange={() => workbench.toggleSelection(entity, group)} /></label> : null}
       <button type="button" aria-label={`速览 ${title}`} title="速览（选择记录后按空格）" onClick={(event) => workbench.openPreview(entity, group, event.currentTarget)}><Eye size={15} aria-hidden="true" /><span>速览</span></button>
       <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label={`${title}的更多操作`}><MoreHorizontal size={15} aria-hidden="true"/><span>操作</span></button></DropdownMenuTrigger>
@@ -33,6 +33,6 @@ export function WorkbenchRecord({ entity, title, group, children, className = ""
           {["task", "note", "document"].includes(entity.kind) ? <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent("personal-os:workbench-operation", { detail: { kind: entity.kind === "task" ? "schedule" : "link", ref: entity } }))}>{entity.kind === "task" ? "安排到日历…" : "建立关联…"}</DropdownMenuItem> : null}
         </DropdownMenuContent></DropdownMenu>
       {canDrag ? <button type="button" className="workbench-drag-handle" draggable aria-label={`拖动 ${title} 建立关联或安排`} title="拖动记录引用" onDragStart={(event) => { event.dataTransfer.effectAllowed = "copy"; event.dataTransfer.setData(workbenchDragMime, JSON.stringify(entity)); }}><GripVertical size={15} aria-hidden="true" /></button> : null}
-    </div>
+    </div> : null}
   </div>;
 }

@@ -41,22 +41,22 @@
 .notes-editor-loading { min-height:20rem; padding:1.5rem; background:var(--surface-canvas); }
 .notes-editor-loading::before { content:""; display:block; height:1rem; width:36%; border-radius:var(--radius-sm); background:var(--surface-hover); box-shadow:0 2.5rem 0 var(--surface-hover),0 5rem 0 var(--surface-hover),0 7.5rem 0 var(--surface-hover); animation:ui-loading-breathe 1.2s var(--ease-standard) infinite alternate; }
 
-.notes-editor-surface:fullscreen { box-sizing:border-box; height:var(--app-viewport-height); overflow:hidden; background:var(--background); padding:1.25rem 1.5rem; }
+.notes-editor-surface:fullscreen { box-sizing:border-box; height:var(--app-viewport-height); overflow:hidden; background:var(--note-paper-bg,var(--background)); padding:0; }
 
 
 /* Stable module classes, independent of whether the list contains results. */
-.notes-list-workspace { background:var(--surface-canvas); }
-.notes-navigator { background:var(--surface-sidebar); }
-.notes-document-shell { background:var(--surface-canvas); }
-.notes-title-input,.notes-reading-title { color:var(--text-primary); font-family:var(--font-serif); font-size:32px; font-weight:400; line-height:1.4; }
-.notes-document-shell .life-codemirror .cm-editor { font-size:16px; }
-.notes-document-shell .life-codemirror .cm-scroller { line-height:1.76; scrollbar-width:thin; }
-.notes-document-shell .life-codemirror .cm-content { max-width:784px; padding:28px 32px 84px; }
+.notes-list-workspace { background:var(--note-paper-warm,var(--surface-canvas)); }
+.notes-navigator { background:var(--notes-sidebar-bg,var(--surface-sidebar)); }
+.notes-document-shell { background:var(--note-paper-bg,var(--surface-canvas)); }
+.notes-title-input,.notes-reading-title { color:var(--note-paper-ink,var(--text-primary)); font-family:var(--font-notes-sans,var(--font-sans)); font-size:32px; font-weight:640; line-height:1.32; }
+.notes-document-shell .life-codemirror .cm-editor { font-size:16.5px; }
+.notes-document-shell .life-codemirror .cm-scroller { line-height:1.94; padding-inline:var(--note-page-gutter,32px); scrollbar-width:thin; }
+.notes-document-shell .life-codemirror .cm-content { max-width:var(--note-column-width,624px); padding:0 0 128px; }
 .notes-document-shell .life-codemirror .cm-activeLine { background:transparent; }
 .notes-document-shell .life-codemirror .cm-selectionBackground,
-.notes-document-shell .life-codemirror .cm-editor.cm-focused .cm-selectionBackground { background:var(--accent-soft); }
-.notes-document-shell .life-markdown-toolbar { background:var(--surface-canvas); }
-.notes-document-shell .life-markdown-statusbar { background:var(--surface-canvas); }
+.notes-document-shell .life-codemirror .cm-editor.cm-focused .cm-selectionBackground { background:var(--note-paper-accent-soft,var(--accent-soft)); }
+.notes-document-shell .life-markdown-toolbar { background:var(--note-paper-bg,var(--surface-canvas)); }
+.notes-document-shell .life-markdown-statusbar { background:var(--note-paper-bg,var(--surface-canvas)); }
 .note-outline-item.is-active { background:var(--accent-soft); color:var(--accent); }
 .note-outline-item:focus-visible,.notes-quick-open-result:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
 .career-surface summary { list-style:none; }
@@ -96,7 +96,8 @@
 .calendar-date-trigger { transition:color var(--motion-fast) var(--ease-standard),background-color var(--motion-fast) var(--ease-standard); }
 @keyframes reading-arrive { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 @media (max-width:767px) {
-  .notes-document-shell .life-codemirror .cm-content { padding:24px 20px 84px; }
+  .notes-document-shell .life-codemirror .cm-scroller { padding-inline:var(--note-page-gutter,18px); }
+  .notes-document-shell .life-codemirror .cm-content { padding:0 0 84px; }
   .notes-editor-toolbar { scrollbar-gutter:auto; }
   .notes-title-input,.notes-reading-title { font-size:28px; }
   .career-next-panel { padding-inline:0; background:transparent; }

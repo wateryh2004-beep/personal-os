@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useWorkbenchActive } from "@/components/workbench/workbench-activity";
 import CodeMirror, { ExternalChange, type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { captureEditorPosition, type EditorPosition } from "@/features/notes/editor/continuity";
@@ -10,7 +11,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { indentUnit, syntaxTree } from "@codemirror/language";
 import { markdown as markdownExtension, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
-import { EditorView, type ViewUpdate } from "@codemirror/view";
+import { EditorView, tooltips, type ViewUpdate } from "@codemirror/view";
 import { startCompletion } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { tolerantBoldLabels } from "@/features/notes/editor/tolerant-bold-labels";
@@ -23,6 +24,7 @@ import {
 } from "@/features/notes/editor/markdown-outline";
 import { markdownEditorKeymap } from "@/features/notes/editor/markdown-keymap";
 import { markdownEditorTheme, markdownVisualDecorations } from "@/features/notes/editor/markdown-theme";
+import { markdownFocusDepthExtension, type FocusDepthMode } from "@/features/notes/editor/markdown-focus-depth";
 import { MarkdownToolbar } from "@/features/notes/editor/markdown-toolbar";
 import { markdownImagePreview } from "@/features/notes/editor/markdown-image-preview";
 import { markdownSelectionToolbar } from "@/features/notes/editor/markdown-selection-toolbar";
@@ -57,6 +59,12 @@ type VisualMarkdownEditorProps = {
   onImageUploadStatus?: (message: string) => void;
   onOpenAi?: () => void;
   onSelectionChange?: (selection: NoteSelection | null) => void;
+  focusDepth?: FocusDepthMode;
+  typewriterScroll?: boolean;
+  onTypingActivity?: () => void;
+  controlsPortalTarget?: HTMLElement | null;
+  saveStatusLabel?: string;
+  saveStatusTone?: "saved" | "dirty" | "saving" | "error";
 };
 
 const markdownBasicSetup = {
@@ -132,7 +140,15 @@ export function VisualMarkdownEditor({
   onImageUploadStatus,
   onOpenAi,
   onSelectionChange,
-  onEditorReady, onPositionChange, onPositionIntent,
+  onEditorReady,
+  onPositionChange,
+  onPositionIntent,
+  focusDepth = "full",
+  typewriterScroll = false,
+  onTypingActivity,
+  controlsPortalTarget,
+  saveStatusLabel,
+  saveStatusTone = "saved",
 }: VisualMarkdownEditorProps) {
   const paneActive = useWorkbenchActive();
   const [initialMarkdown] = useState(markdown);
@@ -145,8 +161,13 @@ export function VisualMarkdownEditor({
   const editorRef = useRef<ReactCodeMirrorRef>(null);
   const positionMeasureKey = useRef({});
   const changeRef = useRef(onChange);
+  const typingActivityRef = useRef(onTypingActivity);
+  const typewriterEnabledRef = useRef(typewriterScroll);
+  const typewriterFrameRef = useRef<number | null>(null);
   const lastPublishedMarkdownRef = useRef(markdown);
   const userIntentRevisionRef = useRef(0);
+  const baselineCharCountRef = useRef<number | null>(null);
+  const sessionTypedCharsRef = useRef(0);
   const publishMarkdown = useCallback((value: string) => {
     if (lastPublishedMarkdownRef.current === value) return;
     lastPublishedMarkdownRef.current = value;
@@ -160,6 +181,13 @@ export function VisualMarkdownEditor({
       ?.querySelector<HTMLInputElement>("[data-note-slash-image-picker]")?.click();
   }, []);
   const [view, setView] = useState<EditorView | null>(null);
+
+  useEffect(() => { typingActivityRef.current = onTypingActivity; }, [onTypingActivity]);
+  useEffect(() => { typewriterEnabledRef.current = typewriterScroll; }, [typewriterScroll]);
+  useEffect(() => () => {
+    if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+  }, []);
+
   // The editor owns keystrokes. React echoes must not enter UIW's delayed value replay.
   useEffect(() => {
     if (!view || appliedContentRevision.current === contentRevision) return;
@@ -175,18 +203,15 @@ export function VisualMarkdownEditor({
     if (update.view.composing || update.transactions.some(transaction => transaction.annotation(ExternalChange))) return;
     publishMarkdown(value);
   }, [publishMarkdown]);
-  // Toolbar commands only need a fresh version after document changes. Cursor
-  // and viewport updates stay inside CodeMirror instead of rerendering React.
+
   const [stateVersion, setStateVersion] = useState(0);
-  // 目录浮层：默认不占任何空间（避免"附着在旁边"），点工具栏目录按钮才出现。
-  // 只在面板打开时才解析标题，不打开就不付解析成本。
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [foldVersion, setFoldVersion] = useState(0);
   const outlineListRef = useRef<HTMLUListElement>(null);
   const outlineHeadingsRef = useRef<MarkdownOutlineItem[]>([]);
   const activeOutlineIndexRef = useRef(-1);
   const outlineMeasureKey = useRef({});
-  const statusBarRef = useRef<HTMLDivElement>(null);
+  const flowFooterRef = useRef<HTMLDivElement>(null);
   const [outlineItems, setOutlineItems] = useState<MarkdownOutlineItem[]>([]);
   const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshOutline = useCallback((currentView: EditorView) => {
@@ -203,8 +228,6 @@ export function VisualMarkdownEditor({
     if (!outlineOpen && outlineTimerRef.current) { clearTimeout(outlineTimerRef.current); outlineTimerRef.current = null; }
   }, [outlineOpen]);
 
-  // 跳转目录项：用编辑器当前的 doc 重新定位（body state 可能滞后于刚输入的内容），
-  // 命中后把光标放到标题行并滚动到视口中央，activeLine 高亮会自然标出目标位置。
   const jumpToOutlineHeading = useCallback((item: MarkdownOutlineItem) => {
     const currentView = editorRef.current?.view;
     if (!currentView) return false;
@@ -224,25 +247,59 @@ export function VisualMarkdownEditor({
     return true;
   }, [refreshOutline]);
 
-  // 底部状态栏：字数/行数、光标行列。直接写 DOM，避免光标高频移动触发 React 重渲染。
-  const syncStatusCount = useCallback((currentView: EditorView) => {
-    const slot = statusBarRef.current?.querySelector<HTMLElement>('[data-status="count"]');
-    if (!slot) return;
-    const doc = currentView.state.doc;
+  // 底部极细心流光丝 + 字数：直接写 DOM，避免高频敲字触发 React 重渲染。
+  const syncFlowFooter = useCallback((currentView: EditorView, countAsSessionInput = false) => {
     const chars = currentView.state.field(documentCharacterCount);
-    slot.textContent = `${chars.toLocaleString("zh-CN")} 字 · ${doc.lines} 行`;
+    if (baselineCharCountRef.current === null) {
+      baselineCharCountRef.current = chars;
+    } else if (countAsSessionInput) {
+      const diff = chars - baselineCharCountRef.current;
+      if (diff > 0) sessionTypedCharsRef.current = Math.max(sessionTypedCharsRef.current, diff);
+      else sessionTypedCharsRef.current += 1;
+    }
+    const footer = flowFooterRef.current;
+    if (!footer) return;
+    const countSlot = footer.querySelector<HTMLElement>('[data-status="count"]');
+    if (countSlot) countSlot.textContent = `${chars.toLocaleString("zh-CN")} 字`;
+    const deltaSlot = footer.querySelector<HTMLElement>('[data-status="delta"]');
+    const netDelta = Math.max(0, chars - baselineCharCountRef.current);
+    if (deltaSlot) {
+      deltaSlot.textContent = netDelta > 0 ? `+${netDelta.toLocaleString("zh-CN")}` : "";
+      deltaSlot.hidden = netDelta <= 0;
+    }
+    const barSlot = footer.querySelector<HTMLElement>('[data-status="flow-bar"]');
+    if (barSlot) {
+      const progress = sessionTypedCharsRef.current > 0
+        ? Math.min(1, Math.max(0.04, sessionTypedCharsRef.current / 500))
+        : 0;
+      barSlot.style.transform = `scaleX(${progress.toFixed(4)})`;
+      barSlot.style.opacity = progress > 0 ? "1" : "0";
+    }
   }, []);
 
-  const syncStatusCursor = useCallback((currentView: EditorView) => {
-    const slot = statusBarRef.current?.querySelector<HTMLElement>('[data-status="cursor"]');
-    if (!slot) return;
-    const doc = currentView.state.doc;
-    const head = currentView.state.selection.main.head;
-    const line = doc.lineAt(head);
-    slot.textContent = `第 ${line.number} 行 第 ${head - line.from + 1} 列`;
+  const scheduleTypewriterCenter = useCallback((currentView: EditorView) => {
+    if (!typewriterEnabledRef.current || !currentView.hasFocus || currentView.composing) return;
+    if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+    typewriterFrameRef.current = window.requestAnimationFrame(() => {
+      typewriterFrameRef.current = null;
+      if (!currentView.dom.isConnected || !currentView.hasFocus) return;
+      const head = currentView.state.selection.main.head;
+      const coords = currentView.coordsAtPos(head);
+      if (!coords) return;
+      const scroller = currentView.scrollDOM;
+      const bounds = scroller.getBoundingClientRect();
+      if (bounds.height <= 0) return;
+      const desiredY = bounds.top + bounds.height * 0.44;
+      const delta = coords.top - desiredY;
+      if (Math.abs(delta) < 36) return;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + delta),
+        behavior: reduced ? "auto" : "smooth",
+      });
+    });
   }, []);
 
-  // 目录跟随：以视口顶部行为准，高亮当前所在章节，并把目录滚动到该项可见。
   const syncOutlineHighlight = useCallback((currentView: EditorView) => {
     if (!outlineListRef.current) return;
     currentView.requestMeasure({
@@ -271,7 +328,6 @@ export function VisualMarkdownEditor({
     if (editorRef.current?.view) syncOutlineHighlight(editorRef.current.view);
   }, [syncOutlineHighlight]);
 
-  // 打开目录时用编辑器当前文档初始化标题索引并高亮当前章节。
   useEffect(() => {
     if (!outlineOpen) return;
     const currentView = editorRef.current?.view;
@@ -281,12 +337,10 @@ export function VisualMarkdownEditor({
     syncOutlineHighlight(currentView);
   }, [outlineOpen, refreshOutline, syncOutlineHighlight]);
 
-  // 编辑器就绪后同步一次状态栏（onCreateEditor 触发时状态栏 DOM 可能尚未挂载）。
   useEffect(() => {
     if (!view) return;
-    syncStatusCount(view);
-    syncStatusCursor(view);
-  }, [syncStatusCount, syncStatusCursor, view]);
+    syncFlowFooter(view, false);
+  }, [syncFlowFooter, view]);
 
   useEffect(() => { changeRef.current = onChange; }, [onChange]);
   useEffect(() => { positionIntentRef.current = onPositionIntent; }, [onPositionIntent]);
@@ -314,7 +368,6 @@ export function VisualMarkdownEditor({
       selectionRef.current?.(null);
       return;
     }
-    // 选区上下文窗口：把选区前后紧邻的原文一并上报，避免选区成为"上下文孤岛"。
     const contextWindow = 400;
     const doc = currentView.state.doc;
     const contextBefore = doc.sliceString(Math.max(0, range.from - contextWindow), range.from);
@@ -455,14 +508,10 @@ export function VisualMarkdownEditor({
   const selectionToolbar = useMemo(() => markdownSelectionToolbar(onOpenAi), [onOpenAi]);
 
   const outlineFolds = useMemo(() => {
-    // The folding revision intentionally invalidates this cached view of
-    // CodeMirror's internal fold state without reparsing Markdown.
     void foldVersion;
     const foldable = new Set<number>();
     const folded = new Set<number>();
     if (!outlineOpen || !view) return { foldable, folded };
-    // The outline is already parsed. Derive all section boundaries in one
-    // reverse pass rather than scanning the rest of the document per heading.
     const ranges = outlineFoldRanges(view.state.doc, outlineItems);
     const currentFolds = new Set<string>();
     foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => {
@@ -524,8 +573,6 @@ export function VisualMarkdownEditor({
     if (restore) currentView.focus();
   }, [onImageUploadStatus, uploadImage]);
 
-  // 粘贴纯 URL 时自动抓取标题：先插入占位，再异步替换为 [标题](url)。
-  // 占位带唯一 token，替换时若用户已删改则放弃，避免破坏用户输入。
   const insertTitledLink = useCallback(async (rawUrl: string, currentView: EditorView) => {
     const range = currentView.state.selection.main;
     const token = `lt-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36)}`;
@@ -549,8 +596,6 @@ export function VisualMarkdownEditor({
       title = null;
     }
     if (!currentView.dom.isConnected) return;
-    // Only replace the exact untouched placeholder. Never consume intervening
-    // writing after a delayed request returned.
     const text = currentView.state.doc.toString();
     const from = text.indexOf(placeholder);
     if (from === -1) return;
@@ -575,8 +620,7 @@ export function VisualMarkdownEditor({
     markdownSectionFolding,
     markdownTablePreview,
   ], [selectionToolbar]);
-  // No document replacement or editor remount on mode changes. The raw mode
-  // removes widget/markup decorations so every source token stays editable.
+
   const sourceModeExtensions = useMemo(() => [
     EditorView.theme({
       "&": { fontFamily: "var(--font-mono)", fontSize: "14px" },
@@ -584,6 +628,7 @@ export function VisualMarkdownEditor({
       ".cm-line": { fontSize: "14px", lineHeight: "1.7" },
     }),
   ], []);
+
   const toggleSourceMode = useCallback(() => {
     const current = editorRef.current?.view;
     if (!current) return;
@@ -610,12 +655,26 @@ export function VisualMarkdownEditor({
       noteLinkCompletion,
       markdownEditorKeymap,
       markdownEditorTheme,
+      tooltips({
+        tooltipSpace(currentView) {
+          const rect = currentView.scrollDOM.getBoundingClientRect();
+          const padX = 16;
+          const padY = 10;
+          return {
+            left: rect.left + padX,
+            right: Math.max(rect.left + padX + 120, rect.right - padX),
+            top: rect.top + padY,
+            bottom: Math.max(rect.top + padY + 80, rect.bottom - padY),
+          };
+        },
+      }),
+      markdownFocusDepthExtension,
       presentationMode.of(richMode),
       noteLinkDecoration,
       markdownUploadPlaceholder,
       documentCharacterCount,
       sourceLineAttributes,
-      EditorView.cursorScrollMargin.of({ x: 8, y: 32 }),
+      EditorView.cursorScrollMargin.of({ x: 8, y: 36 }),
       EditorView.contentAttributes.of({
         "aria-label": "Markdown 正文编辑器",
         "aria-multiline": "true",
@@ -725,19 +784,19 @@ export function VisualMarkdownEditor({
       scrollIntoView: true,
       userEvent: "input",
     });
-    // Immediately put the caret in the visual first cell, not hidden syntax.
     requestAnimationFrame(() => {
       if (!currentView.dom.isConnected) return;
-      currentView.dom.querySelector<HTMLInputElement>(
-        '.cm-note-table-widget[data-table-from="' + sourceFrom + '"] input[data-row="-1"][data-column="0"]',
+      currentView.dom.querySelector<HTMLTextAreaElement>(
+        '.cm-note-table-widget[data-table-from="' + sourceFrom + '"] textarea[data-row="-1"][data-column="0"]',
       )?.focus({ preventScroll: true });
     });
   };
 
   useEffect(() => {
     updateRef.current = (update: ViewUpdate) => {
+      const isExternal = update.transactions.some(transaction => transaction.annotation(ExternalChange));
       if (update.docChanged || update.selectionSet) {
-        if (!update.transactions.some(transaction => transaction.annotation(ExternalChange))) {
+        if (!isExternal) {
           userIntentRevisionRef.current += 1;
         }
       }
@@ -755,11 +814,14 @@ export function VisualMarkdownEditor({
       )) setFoldVersion(version => version + 1);
       if (update.docChanged) {
         setStateVersion((version) => version + 1);
-        syncStatusCount(update.view);
+        syncFlowFooter(update.view, !isExternal);
+        if (!isExternal) {
+          typingActivityRef.current?.();
+          scheduleTypewriterCenter(update.view);
+        }
         if (outlineOpen)
           queueOutline(update.view);
       }
-      if (update.selectionSet) syncStatusCursor(update.view);
       if (
         outlineOpen &&
         (update.viewportChanged || update.geometryChanged || update.docChanged || update.selectionSet)
@@ -771,21 +833,49 @@ export function VisualMarkdownEditor({
     };
   });
 
+  const editorSurfaceEl = view?.dom.closest<HTMLElement>(".notes-editor-surface") ?? null;
+  const microToolbar = (
+    <MarkdownToolbar
+      view={view}
+      stateVersion={stateVersion}
+      sourceMode={sourceMode}
+      onToggleSourceMode={toggleSourceMode}
+      onPickImage={(file) => {
+        const currentView = editorRef.current?.view;
+        if (currentView) void insertUploadedImage(file, currentView);
+      }}
+      onInsertTable={insertTable}
+      onOpenAi={onOpenAi}
+      portalContainer={editorSurfaceEl}
+      outlineControl={
+        <NoteOutline
+          open={outlineOpen}
+          onOpenChange={setOutlineOpen}
+          disabled={!view}
+          items={outlineItems}
+          listRef={outlineListRef}
+          onSelect={jumpToOutlineHeading}
+          onToggleFold={toggleOutlineFold}
+          foldableIndices={outlineFolds.foldable}
+          foldedIndices={outlineFolds.folded}
+          onListChange={refreshOutlineHighlight}
+          portalContainer={editorSurfaceEl}
+        />
+      }
+    />
+  );
+
   return (
-    <div className="life-markdown-editor relative" data-editor-mode={sourceMode ? "source" : "visual"}>
-      <MarkdownToolbar
-        view={view}
-        stateVersion={stateVersion}
-        sourceMode={sourceMode}
-        onToggleSourceMode={toggleSourceMode}
-        onPickImage={(file) => {
-          const currentView = editorRef.current?.view;
-          if (currentView) void insertUploadedImage(file, currentView);
-        }}
-        onInsertTable={insertTable}
-        onOpenAi={onOpenAi}
-        outlineControl={<NoteOutline open={outlineOpen} onOpenChange={setOutlineOpen} disabled={!view} items={outlineItems} listRef={outlineListRef} onSelect={jumpToOutlineHeading} onToggleFold={toggleOutlineFold} foldableIndices={outlineFolds.foldable} foldedIndices={outlineFolds.folded} onListChange={refreshOutlineHighlight} portalContainer={view?.dom.closest<HTMLElement>(".notes-editor-surface")} />}
-      />
+    <div
+      className="life-markdown-editor relative"
+      data-editor-mode={sourceMode ? "source" : "visual"}
+      data-focus-depth={focusDepth}
+    >
+      {controlsPortalTarget ? createPortal(microToolbar, controlsPortalTarget) : (
+        <div className="notes-editor-standalone-tools flex justify-end px-4 pt-2">
+          {microToolbar}
+        </div>
+      )}
       <input ref={slashImagePickerRef} data-note-slash-image-picker type="file" accept="image/*" aria-label="选择插入图片" className="sr-only" tabIndex={-1}
         onChange={event => {
           const file = event.target.files?.[0];
@@ -797,7 +887,7 @@ export function VisualMarkdownEditor({
         ref={editorRef}
         value={initialMarkdown}
         theme="none"
-        placeholder="开始写作…"
+        placeholder="输入 / 呼出排版命令，或直接开始记录想法…"
         spellCheck
         className="life-codemirror"
         basicSetup={markdownBasicSetup}
@@ -811,11 +901,23 @@ export function VisualMarkdownEditor({
         onUpdate={handleUpdate}
         onChange={handleCodeMirrorChange}
       />
-      <div ref={statusBarRef} className="life-markdown-statusbar">
-        <span data-status="count">0 字 · 0 行</span>
-        <span data-status="cursor">第 1 行 第 1 列</span>
+      <div ref={flowFooterRef} className="notes-flow-footer" aria-label="写作心流与保存状态">
+        <div className="notes-flow-footer-inner">
+          <div className="notes-flow-meta">
+            <span data-status="count" className="tabular-nums">0 字</span>
+            <span data-status="delta" className="notes-flow-delta tabular-nums" hidden />
+            {saveStatusLabel ? (
+              <span className="notes-flow-sync" data-tone={saveStatusTone}>
+                <span className="notes-flow-sync-dot" aria-hidden="true" />
+                <span>{saveStatusLabel}</span>
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="notes-flow-hairline" aria-hidden="true">
+          <div data-status="flow-bar" className="notes-flow-hairline-fill" />
+        </div>
       </div>
-
     </div>
   );
 }

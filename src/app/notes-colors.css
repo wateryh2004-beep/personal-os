@@ -38,7 +38,8 @@
  * Do not silently switch Notes to dark while the app shell remains light.
  */
 :root.dark,
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-paper-mood="ink"] {
   --note-color-info-surface: #1E303B;
   --note-color-info-ink: #BBD6E6;
   --note-color-info-edge: #7099B0;
