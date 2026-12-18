@@ -819,7 +819,7 @@ export function NotesWorkspace({
                     <button
                       type="button"
                       onClick={() => { updateQuery(""); searchInput.current?.focus(); }}
-                      className="pressable inline-flex size-9 items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] md:size-6"
+                      className="pressable inline-flex size-11 items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] md:size-6"
                       aria-label="清空搜索"
                     >
                       <X className="size-3.5" aria-hidden="true" />

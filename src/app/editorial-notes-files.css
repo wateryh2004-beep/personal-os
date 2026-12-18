@@ -79,6 +79,10 @@
 .notes-navigator {
   background: var(--notes-sidebar-bg);
 }
+.notes-navigator a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .notes-sidebar-create-btn {
   background: #37594B;
   color: #FAF8F3;

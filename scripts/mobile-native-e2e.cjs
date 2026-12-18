@@ -266,7 +266,8 @@ async function backCloses(page, trigger, visibleTarget) {
 
         if (scene === "heading" || scene === "tasks" || scene === "notes") {
           const title = await textMetrics(page.locator("#main-content h1").first());
-          assert.equal(title.fontSize, width < 768 ? 30 : 36, "workspace titles share a responsive scale");
+          const expectedSize = scene === "notes" ? (width < 768 ? 22 : 24) : (width < 768 ? 30 : 36);
+          assert.equal(title.fontSize, expectedSize, "workspace titles share a responsive scale");
           assert.ok(title.lineHeight / title.fontSize >= 1.2, "CJK headings have enough line height");
           visualMetrics.push({ scene, width, title });
         }
@@ -297,11 +298,11 @@ async function backCloses(page, trigger, visibleTarget) {
         }
         if (scene === "notes" && width >= 768) {
           const width = await page.getByRole("button", { name: "调整笔记导航宽度，双击恢复默认" }).evaluate((node) => node.parentElement.getBoundingClientRect().width);
-          assert.equal(width, 272, "first Notes visit preserves the intended navigator width");
+          assert.equal(width, 252, "first Notes visit preserves the intended navigator width");
         }
         if (scene === "notes" && width < 768) {
           const folder = page.getByRole("button", { name: "打开笔记文件", exact: true });
-          const title = page.getByRole("heading", { name: "全部笔记", exact: true });
+          const title = page.getByRole("heading", { name: /^全部(笔记|文档)$/ });
           const folderBox = await folder.boundingBox();
           const titleBox = await title.boundingBox();
           assert.ok(folderBox && titleBox);

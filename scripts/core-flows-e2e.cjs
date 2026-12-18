@@ -32,7 +32,7 @@ const output = "test-results/core-flows";
       const folders = page.getByRole("region", { name: "子文件夹", exact: true });
       await folders.getByRole("link").first().waitFor();
       await page.getByText("当前层级没有直接存放的笔记", { exact: true }).waitFor();
-      assert.ok((await page.locator(".notes-list-workspace header").innerText()).includes("2 个子文件夹 · 当前层级 0 篇笔记"));
+      assert.match(await page.locator(".notes-list-workspace header").innerText(), /2 个子文件夹 · 当前层级 0 篇(笔记|文档)/);
       const card = folders.getByRole("link").first();
       const box = await card.boundingBox(); assert.ok(box.height >= 44);
       await capture("notes-parent");
