@@ -36,8 +36,9 @@ export type NotesNavigatorFolder = { id: string; name: string; parent_id: string
 export type NotesNavigatorNote = { id: string; title: string; folder_id: string | null; updated_at: string; content_origin: string | null; mutation_revision?: number };
 type DraggedNavigatorItem = { kind: "note" | "folder"; id: string; title: string; parentId: string | null; mutation_revision?: number };
 
-function NotesNavigator({ folders, notes, onNavigate }: { folders: NotesNavigatorFolder[]; notes: NotesNavigatorNote[]; onNavigate?: () => void }) {
+function NotesNavigator({ folders, notes, documentView, onNavigate }: { folders: NotesNavigatorFolder[]; notes: NotesNavigatorNote[]; documentView?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const activeNoteId = /^\/notes\/([0-9a-f-]{36})$/i.exec(pathname)?.[1] ?? null;
   const notesResource = useWorkspaceResourceLease(notesWorkspaceResource);
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -443,6 +444,30 @@ function NotesNavigator({ folders, notes, onNavigate }: { folders: NotesNavigato
           ) : (
             <p className="px-2.5 py-2 text-[12px] leading-5 text-[var(--text-tertiary)]">暂无文件夹，点击右上角新建。</p>
           )}
+          {documentView && navigatorNotes.length > 0 ? (
+            <div className="mt-4 border-t border-[var(--notes-sidebar-sep)] pt-3">
+              <p className="mb-1 px-2 text-[12px] font-medium text-[var(--text-tertiary)]">最近文档</p>
+              <div className="space-y-0.5">
+                {(() => {
+                  const activeItem = activeNoteId ? navigatorNotes.find((item) => item.id === activeNoteId) : undefined;
+                  const recentList = activeItem
+                    ? [activeItem, ...navigatorNotes.filter((item) => item.id !== activeItem.id).slice(0, 4)]
+                    : navigatorNotes.slice(0, 5);
+                  return recentList.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={`/notes/${item.id}`}
+                      onNavigate={() => closeForNavigation(`/notes/${item.id}`)}
+                      className={navLinkClass(activeNoteId === item.id)}
+                    >
+                      <FileText className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{item.title || "无标题笔记"}</span>
+                    </Link>
+                  ));
+                })()}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -519,7 +544,7 @@ export function NotesWorkspaceShell({ folders, notes, children, documentView }: 
     <NotesNavigationContext value={() => setMobileOpen(true)}>
       <section className="notes-workspace-shell flex h-[calc(var(--app-viewport-height)-var(--toolbar-height)-var(--tab-bar-height))] min-h-0 overflow-hidden">
         <aside style={{ width: navigatorWidth }} className="notes-navigator-panel relative hidden h-full shrink-0 md:block">
-          <NotesNavigator folders={folders} notes={notes} />
+          <NotesNavigator folders={folders} notes={notes} documentView={isEditorRoute} />
           <button
             type="button"
             onPointerDown={resizeNavigator}
@@ -531,7 +556,7 @@ export function NotesWorkspaceShell({ folders, notes, children, documentView }: 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
           <SheetContent side="left" showCloseButton className="notes-navigation-sheet w-[min(88vw,320px)] p-0">
             <SheetTitle className="sr-only">笔记文件</SheetTitle>
-            <NotesNavigator folders={folders} notes={notes} onNavigate={() => setMobileOpen(false)} />
+            <NotesNavigator folders={folders} notes={notes} documentView={isEditorRoute} onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
         </Sheet>
         <div className="notes-workspace-stage relative min-w-0 flex-1">

@@ -7,6 +7,7 @@ import { redo, undo } from "@codemirror/commands";
 import {
   Bold,
   Code2,
+  Eye,
   FileCode2,
   Heading1,
   Heading2,
@@ -87,13 +88,27 @@ export function MarkdownToolbar({
   return (
     <div className="notes-editor-micro-tools flex items-center gap-0.5" role="toolbar" aria-label="Markdown 格式工具">
       {outlineControl}
+      {onToggleSourceMode ? (
+        <button
+          type="button"
+          disabled={!view}
+          aria-label={sourceMode ? "切换可视化编辑" : "切换 Markdown 源码"}
+          aria-pressed={sourceMode}
+          title={sourceMode ? "切换可视化编辑" : "切换 Markdown 源码"}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onToggleSourceMode}
+          className={`notes-chrome-icon-btn pressable inline-flex size-8 items-center justify-center rounded-[8px] text-[13px] font-medium disabled:opacity-35 max-md:size-11 ${sourceMode ? "is-active" : ""}`}
+        >
+          {sourceMode ? <Eye aria-hidden="true" className="size-4" /> : <FileCode2 aria-hidden="true" className="size-4" />}
+        </button>
+      ) : null}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             disabled={!view}
-            aria-label="格式与插入"
-            title="格式、插入与源码切换"
+            aria-label="更多格式工具"
+            title="格式与插入工具"
             onMouseDown={(event) => event.preventDefault()}
             className="notes-chrome-icon-btn pressable inline-flex size-8 items-center justify-center rounded-[8px] text-[13px] font-medium disabled:opacity-35 max-md:size-11"
           >
@@ -109,17 +124,17 @@ export function MarkdownToolbar({
           }}
           className="w-52"
         >
-          <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-tertiary)]">排版与块级元素</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-[12px] font-medium text-[var(--text-tertiary)]">排版与块级元素</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => run(toggleHeading(1))}><Heading1 aria-hidden="true" className="size-4" />一级标题</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleHeading(2))}><Heading2 aria-hidden="true" className="size-4" />二级标题</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleHeading(3))}><Heading3 aria-hidden="true" className="size-4" />三级标题</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleBulletList)}><List aria-hidden="true" className="size-4" />无序列表</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleOrderedList)}><ListOrdered aria-hidden="true" className="size-4" />有序列表</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => run(toggleTaskList)}><ListTodo aria-hidden="true" className="size-4" />待办列表</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run(toggleTaskList)}><ListTodo aria-hidden="true" className="size-4" />任务列表</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleBlockquote)}><Quote aria-hidden="true" className="size-4" />引用段落</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleCodeBlock)}><Code2 aria-hidden="true" className="size-4" />代码块</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-tertiary)]">行内与插入</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-[12px] font-medium text-[var(--text-tertiary)]">行内与插入</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => run(toggleBold)}><Bold aria-hidden="true" className="size-4" />粗体（⌘B）</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleItalic)}><Italic aria-hidden="true" className="size-4" />斜体（⌘I）</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(toggleInlineCode)}><Code2 aria-hidden="true" className="size-4" />行内代码</DropdownMenuItem>
@@ -129,12 +144,12 @@ export function MarkdownToolbar({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger><Palette aria-hidden="true" className="size-4" />文字颜色与色块</DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
-              <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-tertiary)]">整段色块</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-[12px] font-medium text-[var(--text-tertiary)]">整段色块</DropdownMenuLabel>
               {noteColorTones.map((tone) => (
                 <DropdownMenuItem key={`block-${tone.id}`} onSelect={() => run(setNoteCallout(tone.id))}>{tone.label}色块</DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-tertiary)]">文字与高亮</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-[12px] font-medium text-[var(--text-tertiary)]">文字与高亮</DropdownMenuLabel>
               {noteColorTones.map((tone) => (
                 <DropdownMenuItem key={`ink-${tone.id}`} onSelect={() => run(setNoteInlineColor("text", tone.id))}>{tone.label}字色</DropdownMenuItem>
               ))}

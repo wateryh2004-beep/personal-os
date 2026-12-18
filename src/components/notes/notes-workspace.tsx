@@ -385,7 +385,7 @@ function NoteRow({
         </div>
       </div>
       <div className="mt-1 flex items-center gap-2 text-[12px] text-[var(--text-tertiary)] sm:hidden">
-        {note.folder_id ? <span className="notes-folder-pill truncate rounded-[5px] px-1.5 py-0.5 text-[11px]">{pathText}</span> : null}
+        {note.folder_id ? <span className="notes-folder-pill truncate rounded-[5px] px-1.5 py-0.5 text-[12px]">{pathText}</span> : null}
         <time dateTime={note.updated_at} className="tabular-nums">{formatNoteTimestamp(note.updated_at, timezone)}</time>
       </div>
     </article>
@@ -432,7 +432,7 @@ function NoteCard({
     <article
       data-note-paper={note.id}
       data-selected={selected || undefined}
-      className={`notes-grid-card group relative flex min-h-[144px] flex-col justify-between rounded-[14px] p-4 transition-all ui-transition ${selected ? "is-selected" : ""}`}
+      className={`notes-grid-card group relative flex min-h-[144px] flex-col justify-between rounded-[14px] p-4 transition-[background-color,border-color,box-shadow,transform] ui-transition ${selected ? "is-selected" : ""}`}
     >
       <NotePaperMotion noteId={note.id} />
       <div className="relative flex min-w-0 items-start gap-2">
@@ -813,7 +813,7 @@ export function NotesWorkspace({
                   className="notes-search-input h-11 w-full rounded-[10px] pl-8.5 pr-12 text-[16px] outline-none transition-[background-color,border-color,box-shadow] ui-transition md:h-9 md:text-[13px]"
                 />
                 <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-                  {!query ? <kbd aria-hidden="true" className="notes-search-kbd mr-1 hidden rounded-[5px] px-1.5 py-0.5 text-[11px] md:inline">/</kbd> : null}
+                  {!query ? <kbd aria-hidden="true" className="notes-search-kbd mr-1 hidden rounded-[5px] px-1.5 py-0.5 text-[12px] md:inline">/</kbd> : null}
                   {searchState === "loading" ? <LoaderCircle className="size-3.5 animate-spin text-[var(--text-tertiary)]" aria-label="正在补充全文搜索结果" /> : null}
                   {query ? (
                     <button
@@ -909,7 +909,7 @@ export function NotesWorkspace({
                     transitionTypes={["note-open"]}
                     scroll={false}
                     onClick={rememberList}
-                    className="notes-pinned-card pressable group flex min-h-[96px] flex-col justify-between rounded-[12px] p-3.5 transition-all ui-transition"
+                    className="notes-pinned-card pressable group flex min-h-[96px] flex-col justify-between rounded-[12px] p-3.5 transition-[background-color,border-color,box-shadow,transform] ui-transition"
                   >
                     <div className="min-w-0">
                       <p className="line-clamp-1 text-[14.5px] font-semibold leading-[1.45] text-[var(--text-primary)] group-hover:text-[var(--accent)]">
@@ -921,7 +921,7 @@ export function NotesWorkspace({
                         </p>
                       ) : null}
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-tertiary)]">
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px] text-[var(--text-tertiary)]">
                       <span className="truncate">{note.folder_id ? folderPath(note, folders) : "根目录"}</span>
                       <time dateTime={note.updated_at} className="shrink-0 tabular-nums">
                         {formatNoteTimestamp(note.updated_at, timezone)}

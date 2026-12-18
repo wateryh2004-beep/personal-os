@@ -398,7 +398,8 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   background: transparent;
   color: var(--note-paper-ink);
   white-space: normal;
-  font-family: var(--font-notes-sans);
+  font-family: var(--font-notes-sans, var(--font-sans));
+  letter-spacing: 0;
 }
 .cm-note-table-tools {
   display: flex;
@@ -500,6 +501,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   border-radius: 0;
   padding: 9px 10px;
   font: inherit;
+  letter-spacing: 0;
   text-align: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -529,7 +531,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
   background: transparent;
   color: var(--note-paper-tertiary);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 3px 10px;
   opacity: 0;
   transition: opacity 150ms var(--ease-standard);
