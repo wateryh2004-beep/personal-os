@@ -110,11 +110,30 @@
 /* Library layout & strict vertical alignment axis */
 .notes-library {
   --note-reading-width: 624px;
+  container-type: inline-size;
   background: var(--note-paper-warm);
   padding: 28px clamp(24px, 4vw, 56px) 84px;
 }
 .notes-library .notes-library-content {
   max-width: 920px;
+}
+@container (max-width: 639px) {
+  .notes-library .notes-row-meta,
+  .notes-library .notes-row-hover-tools {
+    display: none;
+  }
+  .notes-library .notes-row-submeta {
+    display: flex;
+  }
+}
+@container (min-width: 640px) {
+  .notes-library .notes-row-meta,
+  .notes-library .notes-row-hover-tools {
+    display: flex;
+  }
+  .notes-library .notes-row-submeta {
+    display: none;
+  }
 }
 .notes-library-title.page-title {
   font-family: var(--font-notes-sans);
@@ -391,7 +410,7 @@ body:has(.notes-batch-capsule) .workbench-selection-bar {
   margin: 0;
   padding-block: 0;
   font-family: var(--font-notes-sans);
-  font-size: clamp(30px, 2.6vw, 32px);
+  font-size: clamp(28px, 2.6vw, 32px);
   font-weight: 640;
   line-height: 1.32;
   letter-spacing: -0.028em;
@@ -402,7 +421,7 @@ body:has(.notes-batch-capsule) .workbench-selection-bar {
 .note-editable-title-anchor {
   position: relative;
   font-family: var(--font-notes-sans);
-  font-size: clamp(30px, 2.6vw, 32px);
+  font-size: clamp(28px, 2.6vw, 32px);
   font-weight: 640;
   line-height: 1.32;
   letter-spacing: -0.028em;

@@ -313,8 +313,8 @@ function NoteRow({
           className="notes-row-checkbox"
         />
       </label>
-      <div className="notes-list-row-content relative flex min-w-0 items-center gap-4">
-        <div className="min-w-0 flex-1">
+      <div className="notes-list-row-content relative flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+        <div className="min-w-[min(100%,180px)] flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
             {renaming ? (
               <input
@@ -358,7 +358,7 @@ function NoteRow({
             </p>
           ) : null}
         </div>
-        <div className="notes-row-right flex shrink-0 items-center gap-3">
+        <div className="notes-row-right ml-auto flex shrink-0 items-center gap-3">
           <div className="notes-row-meta hidden items-center gap-2.5 sm:flex">
             {note.folder_id ? (
               <span className="notes-folder-pill max-w-[140px] truncate rounded-[6px] px-2 py-0.5 text-[12px] leading-5">
@@ -384,7 +384,7 @@ function NoteRow({
           />
         </div>
       </div>
-      <div className="mt-1 flex items-center gap-2 text-[12px] text-[var(--text-tertiary)] sm:hidden">
+      <div className="notes-row-submeta mt-1 flex items-center gap-2 text-[12px] text-[var(--text-tertiary)] sm:hidden">
         {note.folder_id ? <span className="notes-folder-pill truncate rounded-[5px] px-1.5 py-0.5 text-[12px]">{pathText}</span> : null}
         <time dateTime={note.updated_at} className="tabular-nums">{formatNoteTimestamp(note.updated_at, timezone)}</time>
       </div>

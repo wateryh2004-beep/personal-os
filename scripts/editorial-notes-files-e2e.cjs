@@ -87,7 +87,7 @@
               window.__editorialText200 = { declarations };
               bootstrap = { css, declarations };
             }
-            const title = innerWidth < 768 ? 28 : Math.max(30, Math.min(32, innerWidth * .026));
+            const title = innerWidth < 768 ? 28 : Math.max(28, Math.min(32, innerWidth * .026));
             const expected = [
               [".notes-list-row .note-title-anchor", 15.5],
               [".notes-title-input", title], [".note-title-motion-face", title], [".notes-reading-title", title],

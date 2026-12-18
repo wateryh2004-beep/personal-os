@@ -175,7 +175,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
 }
 .notes-editor-surface .notes-editor-title-row :is(.notes-title-input, .notes-reading-title) {
   font-family: var(--font-notes-sans);
-  font-size: clamp(30px, 2.6vw, 32px);
+  font-size: clamp(28px, 2.6vw, 32px);
   font-weight: 640;
   line-height: 1.32;
   letter-spacing: -0.028em;
@@ -183,7 +183,7 @@ body:has(.notes-editor-surface.fixed) .mobile-tab-bar {
 }
 .notes-editor-surface .note-editable-title-anchor {
   font-family: var(--font-notes-sans);
-  font-size: clamp(30px, 2.6vw, 32px);
+  font-size: clamp(28px, 2.6vw, 32px);
   font-weight: 640;
   line-height: 1.32;
   letter-spacing: -0.028em;

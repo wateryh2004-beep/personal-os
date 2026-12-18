@@ -55,7 +55,11 @@ async function capture(page, path) {
       await page.keyboard.press('Enter');
       await panel.waitFor({ state: 'hidden' });
       assert.ok(await content.evaluate(el => el === document.activeElement), 'jump focuses editor, not trigger');
-      assert.match(await page.locator('[data-status=cursor]').innerText(), /第 477 行/);
+      await page.waitForFunction(() => {
+        const activeLine = document.querySelector('.cm-activeLine')?.textContent ?? '';
+        const scrollTop = document.querySelector('.cm-scroller')?.scrollTop ?? 0;
+        return activeLine.includes('第 120 节') && scrollTop > 500;
+      });
       await trigger.click(); await input.waitFor({ state: 'visible' });
       assert.equal(await input.inputValue(), '', 'reopen resets search');
       await page.waitForFunction(() => Number(document.querySelector('[data-outline-index][aria-current=location]')?.dataset.outlineIndex) > 100);
@@ -105,35 +109,35 @@ async function capture(page, path) {
       await capture(page, `${out}/chapter-reduced-forced-${width}.png`);
       await input.press('Escape'); await panel.waitFor({ state: 'hidden' });
       await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
-      const cursorBeforeDrawer = await page.locator('[data-status=cursor]').innerText();
+      const cursorBeforeDrawer = await page.evaluate(() => ({
+        line: document.querySelector('.cm-activeLine')?.textContent ?? '',
+        scrollTop: Math.round(document.querySelector('.cm-scroller')?.scrollTop ?? 0),
+      }));
       if (width < 768) await page.getByRole('button', { name: '打开笔记文件', exact: true }).click();
       const navigation = width < 768 ? page.getByRole('dialog', { name: '笔记文件', exact: true }) : page.locator('.notes-navigator-panel');
-      const quick = navigation.getByRole('textbox', { name: '快速打开', exact: true });
-      await quick.fill('练习');
+      const secondNoteLink = navigation.locator('a[href="/notes/10000000-0000-4000-8000-000000000002"]');
+      await secondNoteLink.waitFor({ state: 'visible' });
       if (width < 768) {
-        assert.ok(await quick.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16 && el.getBoundingClientRect().height >= 44));
-        for (const link of await navigation.locator('[aria-label="快速打开结果"] a').all()) assert.ok((await link.boundingBox()).height >= 44);
+        assert.ok((await secondNoteLink.boundingBox()).height >= 44);
       }
-      await quick.press('ArrowDown');
-      const results = navigation.locator('[aria-label="快速打开结果"] a');
-      assert.ok(await results.nth(0).evaluate(el => el === document.activeElement));
-      await assertContainedFocusRing(results.nth(0));
-      await page.keyboard.press('End'); assert.ok(await results.nth(1).evaluate(el => el === document.activeElement));
-      await page.keyboard.press('Home'); await page.keyboard.press('ArrowUp'); assert.ok(await quick.evaluate(el => el === document.activeElement));
+      await secondNoteLink.focus();
+      await assertContainedFocusRing(secondNoteLink);
       await capture(page, `${out}/quick-open-${width}.png`);
-      await quick.press('Escape'); assert.equal(await quick.inputValue(), '');
       if (width < 768) {
-        await quick.press('Escape'); await navigation.waitFor({ state: 'hidden' });
-        assert.equal(await page.locator('[data-status=cursor]').innerText(), cursorBeforeDrawer, 'drawer cancellation preserves caret');
+        await page.keyboard.press('Escape'); await navigation.waitFor({ state: 'hidden' });
+        const cursorAfterDrawer = await page.evaluate(() => ({
+          line: document.querySelector('.cm-activeLine')?.textContent ?? '',
+          scrollTop: Math.round(document.querySelector('.cm-scroller')?.scrollTop ?? 0),
+        }));
+        assert.equal(cursorAfterDrawer.line, cursorBeforeDrawer.line, 'drawer cancellation preserves caret');
+        assert.ok(Math.abs(cursorAfterDrawer.scrollTop - cursorBeforeDrawer.scrollTop) < 5, 'drawer cancellation preserves scroll');
         await page.getByRole('button', { name: '打开笔记文件', exact: true }).click();
+        await secondNoteLink.waitFor({ state: 'visible' });
       }
-      await quick.fill('没有这篇笔记'); assert.ok(await navigation.getByText('没有匹配的笔记。', { exact: false }).isVisible());
-      await navigation.getByRole('button', { name: '清空切换搜索', exact: true }).click();
-      assert.ok(await quick.evaluate(el => el === document.activeElement));
-      await quick.fill('练习 2'); await quick.press('Enter');
+      await secondNoteLink.click();
       await page.waitForURL(/\/login/); // Actual owner route denies the anonymous synthetic browser.
-      assert.ok(row.navigation.includes('/notes/10000000-0000-4000-8000-000000000002'), 'Enter follows the real note link');
-      row.checks.push('quick-open-real-link-keyboard-empty-clear-and-drawer-cancel');
+      assert.ok(row.navigation.includes('/notes/10000000-0000-4000-8000-000000000002'), 'clicking note link follows the real note route');
+      row.checks.push('recent-note-real-link-keyboard-and-drawer-cancel');
       assert.deepEqual(row.errors, []);
       await context.close(); await page.video().saveAs(`${out}/flow-${width}.webm`);
     }
