@@ -368,7 +368,7 @@ function NotesNavigator({ folders, notes, documentView, onNavigate }: { folders:
   return (
     <div className="notes-navigator flex h-full min-h-0 flex-col px-3 pb-3 pt-[calc(env(safe-area-inset-top)+0.875rem)]">
       <div className="mb-3 flex items-center gap-2">
-        <form action={createNoteInFolder} className={onNavigate ? "mr-[52px] min-w-0 flex-1" : "min-w-0 flex-1"}>
+        <form action={createNoteInFolder} className={onNavigate ? "mr-[56px] min-w-0 flex-1" : "min-w-0 flex-1"}>
           <input type="hidden" name="folder_id" value={selectedFolderId ?? ""} />
           <NewNoteSubmitButton
             labelText="新建文档"
