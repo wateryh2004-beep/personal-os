@@ -19,7 +19,7 @@ describe("mobile workspace geometry ownership", () => {
 
   it("reserves a separate close-control area in the mobile Notes navigator", () => {
     const source = read("src/components/notes/notes-workspace-shell.tsx");
-    expect(source).toContain('onNavigate ? "mr-[52px]');
+    expect(source).toContain('onNavigate ? "mr-[56px]');
     expect(source).toContain('onNavigate ? "size-11');
   });
 
