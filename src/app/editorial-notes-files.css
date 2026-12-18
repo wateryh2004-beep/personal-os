@@ -465,6 +465,7 @@ body:has(.notes-batch-capsule) .workbench-selection-bar {
   scroll-padding-top: 24px;
   background: var(--note-paper-bg);
 }
+.notes-document-shell .note-reading-pane > div,
 .note-reading-pane > div { max-width: var(--note-column-width, 624px); }
 .note-reading-prose {
   font-family: var(--font-notes-sans);

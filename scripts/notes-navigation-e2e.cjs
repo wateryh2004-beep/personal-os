@@ -76,8 +76,9 @@ async function capture(page, path) {
       // Rapid reversal uses actual pointer events, then outside dismissal and keyboard reentry.
       await trigger.click(); await page.waitForTimeout(70); await trigger.click(); await page.waitForTimeout(60); await trigger.click();
       await input.waitFor({ state: 'visible' });
-      await page.getByRole('textbox', { name: '笔记标题', exact: true }).click(); await panel.waitFor({ state: 'hidden' });
-      assert.ok(await page.getByRole('textbox', { name: '笔记标题', exact: true }).evaluate(el => el === document.activeElement), 'outside target keeps focus');
+      const scrollerBox = await page.locator('.cm-scroller').boundingBox();
+      await page.mouse.click(scrollerBox.x + scrollerBox.width / 2, scrollerBox.y + scrollerBox.height - 80); await panel.waitFor({ state: 'hidden' });
+      assert.ok(await content.evaluate(el => el === document.activeElement), 'outside target keeps focus');
       row.checks.push('escape-outside-and-rapid-reversal-focus');
       await trigger.click(); await input.waitFor({ state: 'visible' });
       await page.setViewportSize({ width, height: 568 });
