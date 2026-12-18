@@ -87,12 +87,12 @@
               window.__editorialText200 = { declarations };
               bootstrap = { css, declarations };
             }
-            const title = innerWidth < 768 ? 28 : Math.max(28, Math.min(32, innerWidth * .025));
+            const title = innerWidth < 768 ? 28 : Math.max(28, Math.min(32, innerWidth * .026));
             const expected = [
-              [".notes-list-row .note-title-anchor", innerWidth < 768 ? 20 : 21],
+              [".notes-list-row .note-title-anchor", 15.5],
               [".notes-title-input", title], [".note-title-motion-face", title], [".notes-reading-title", title],
-              [".notes-editor-surface .cm-scroller", 16], [".notes-editor-surface .cm-content", 16],
-              [".note-reading-prose", 16], [".file-preview-surface [data-slot=dialog-title]", 26], [".file-pdf-page-count", 12],
+              [".notes-editor-surface .cm-scroller", 16.5], [".notes-editor-surface .cm-content", 16.5],
+              [".note-reading-prose", 16.5], [".file-preview-surface [data-slot=dialog-title]", 26], [".file-pdf-page-count", 12],
             ];
             const measurements = expected.flatMap(([selector, normal]) => {
               const node = document.querySelector(selector);
@@ -129,7 +129,7 @@
         const capture = async label => { await scaleText(label); await noOverflow(label); await page.screenshot({ path: `${output}/${label}-${width}-${mode}.png` }); };
         await page.goto(`${base}/mobile-native-e2e?scene=workspace-motion${scale}`);
         const list = page.locator(".notes-library");
-        await list.getByRole("heading", { name: "全部笔记", exact: true }).waitFor();
+        await list.getByRole("heading", { name: /^全部(笔记|文档)$/ }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(new URL(page.url()).searchParams.get("workspace"), "notes", "the fixture canonicalizes the Notes URL before taking a recovery checkpoint");
         const listRoute = await page.evaluate(() => location.pathname + location.search);
@@ -204,7 +204,7 @@
         assert.ok(opaqueColor(row.readingTitleColor), `reading-mode heading must be visible: ${row.readingTitleColor}`);
         await capture("notes-reading");
         await aligned("notes-reading", true);
-        if (mode === "text200") assert.equal(await page.locator(".note-reading-prose").evaluate(node => getComputedStyle(node).fontSize), "32px", "the real reading prose is doubled from 16px to 32px");
+        if (mode === "text200") assert.equal(await page.locator(".note-reading-prose").evaluate(node => getComputedStyle(node).fontSize), "33px", "the real reading prose is doubled from 16.5px to 33px");
         await readerMode.getByRole("button", { name: "编辑", exact: true }).click();
         await page.getByRole("button", { name: "返回笔记列表", exact: true }).click();
         await list.waitFor();

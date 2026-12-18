@@ -179,7 +179,7 @@ async function setUrl(href: string, method: "replaceState" | "pushState" = "repl
 }
 
 describe("Notes URL-driven search", () => {
-  it("uses real row geometry for previews and search, including remount, and restores estimates in compact mode", async () => {
+  it("uses real row geometry for previews and search, including remount, and switches cleanly between list and card views", async () => {
     const stylesheet = document.createElement("style");
     stylesheet.textContent = readFileSync("src/app/workspaces.css", "utf8");
     document.head.append(stylesheet);
@@ -187,8 +187,10 @@ describe("Notes URL-driven search", () => {
     try {
       await renderWorkspace();
       expect(visibility()).toBe("visible");
-      await act(async () => button("列表")!.click());
-      expect(visibility()).toBe("auto");
+      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="卡片视图"]')!.click());
+      expect(container.querySelector(".notes-grid-card")).not.toBeNull();
+      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="列表视图"]')!.click());
+      expect(visibility()).toBe("visible");
       const input = container.querySelector<HTMLInputElement>("#notes-library-search")!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Alpha");
@@ -200,8 +202,6 @@ describe("Notes URL-driven search", () => {
       expect(visibility()).toBe("visible");
       await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="清空搜索"]')!.click());
       expect(visibility()).toBe("visible");
-      await act(async () => button("列表")!.click());
-      expect(visibility()).toBe("auto");
     } finally { stylesheet.remove(); }
   });
   it("keeps folder-aware creation in the header instead of covering mobile results", async () => {
@@ -506,7 +506,7 @@ describe("Notes parent folder navigation", () => {
     expect(navigation.textContent).toContain(child.name);
     expect(navigation.textContent).not.toContain(grandchild.name);
     expect(navigation.querySelector("a")?.getAttribute("href")).toBe("/notes?folder=fixture-child");
-    expect(container.textContent).toContain("1 个子文件夹 · 当前层级 0 篇笔记");
+    expect(container.textContent).toContain("1 个子文件夹 · 当前层级 0 篇文档");
     expect(container.textContent).toContain("当前层级没有直接存放的笔记");
     expect(container.textContent).not.toContain("这里还没有笔记");
     await act(async () => navigation.querySelector<HTMLAnchorElement>("a")!.click());
@@ -519,8 +519,8 @@ describe("Notes parent folder navigation", () => {
     const crumbs = container.querySelector('nav[aria-label="文件夹路径"]')!;
     expect([...crumbs.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/notes", "/notes?folder=fixture-folder"]);
     expect(crumbs.querySelector('[aria-current="page"]')?.textContent).toBe(child.name);
-    expect(container.textContent).toContain("1 个子文件夹 · 当前层级 1 篇笔记");
-    expect(container.textContent).toContain("当前层级的笔记");
+    expect(container.textContent).toContain("1 个子文件夹 · 当前层级 1 篇文档");
+    expect(container.querySelector('section[aria-label="笔记列表"]')).not.toBeNull();
   });
   it("keeps folder navigation out of search results and restores it when search clears", async () => {
     await renderWorkspace({ folders: [folder, child] });

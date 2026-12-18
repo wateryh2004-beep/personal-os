@@ -46,12 +46,13 @@ describe("Notes experience contracts", () => {
     expect(workspace).not.toContain('router.replace(`/notes?');
   });
 
-  it("supports instant note switching from the persistent navigator", () => {
+  it("keeps one clean folder navigator and routes / search to the single workspace search box", () => {
     const navigator = source("src/components/notes/notes-workspace-shell.tsx");
-    expect(navigator).toContain("快速打开…");
-    expect(navigator).toContain("filterNotesByMetadata");
-    expect(navigator).toContain("createNoteFolderPathResolver");
+    expect(navigator).toContain("isNotesSearchShortcut");
+    expect(navigator).toContain("notes-library-search");
+    expect(navigator).toContain("folderCounts");
     expect(navigator).toContain('event.key === "Escape"');
+    expect(navigator).not.toContain("快速打开…");
   });
 
   it("keeps crash recovery without serializing the whole draft on every keypress", () => {

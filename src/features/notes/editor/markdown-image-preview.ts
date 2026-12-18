@@ -4,6 +4,7 @@ import {
   Decoration, EditorView, ViewPlugin, WidgetType,
   type DecorationSet, type ViewUpdate,
 } from "@codemirror/view";
+import { parseMarkdownListLine } from "./markdown-list";
 
 export type MarkdownImageSpec = { alt: string; src: string; title?: string };
 
@@ -43,17 +44,23 @@ class MarkdownImageWidget extends WidgetType {
     readonly sourceFrom: number,
     readonly sourceTo: number,
     readonly original: string,
+    readonly listInlineLeading: boolean,
   ) { super(); }
 
   eq(other: MarkdownImageWidget) {
     return other.sourceFrom === this.sourceFrom && other.sourceTo === this.sourceTo &&
-      other.original === this.original;
+      other.original === this.original && other.listInlineLeading === this.listInlineLeading;
   }
 
   toDOM(view: EditorView) {
     const figure = document.createElement("figure");
-    figure.className = "cm-note-image-preview";
+    figure.className = this.listInlineLeading
+      ? "cm-note-image-preview cm-note-image-list-leading"
+      : "cm-note-image-preview";
     figure.contentEditable = "false";
+
+    const stage = document.createElement("div");
+    stage.className = "cm-note-image-stage";
 
     const img = document.createElement("img");
     img.src = this.spec.src;
@@ -69,7 +76,24 @@ class MarkdownImageWidget extends WidgetType {
       view.dispatch({ selection: { anchor: this.sourceFrom + 2 }, scrollIntoView: true });
       view.focus();
     });
-    figure.append(img);
+    stage.append(img);
+
+    const actions = document.createElement("div");
+    actions.className = "cm-note-image-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "调整";
+    edit.setAttribute("aria-label", "调整图片");
+    actions.append(edit);
+    const open = document.createElement("a");
+    open.href = this.spec.src;
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+    open.textContent = "原图";
+    open.setAttribute("aria-label", "查看原图");
+    actions.append(open);
+    stage.append(actions);
+    figure.append(stage);
 
     if (this.spec.title) {
       const caption = document.createElement("figcaption");
@@ -77,21 +101,6 @@ class MarkdownImageWidget extends WidgetType {
       caption.textContent = this.spec.title;
       figure.append(caption);
     }
-
-    const actions = document.createElement("div");
-    actions.className = "cm-note-image-actions";
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.textContent = "调整图片";
-    edit.setAttribute("aria-label", "调整图片");
-    actions.append(edit);
-    const open = document.createElement("a");
-    open.href = this.spec.src;
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
-    open.textContent = "查看原图";
-    actions.append(open);
-    figure.append(actions);
 
     const form = document.createElement("form");
     form.className = "cm-note-image-editor";
@@ -188,10 +197,15 @@ function imageDecorations(view: EditorView) {
         const original = view.state.sliceDoc(node.from, node.to);
         const spec = parseMarkdownImage(original);
         if (!spec) return;
+        const line = view.state.doc.lineAt(node.from);
+        const parsedList = parseMarkdownListLine(line.text);
+        const listInlineLeading = Boolean(
+          parsedList && line.from + parsedList.contentStart === node.from,
+        );
         builder.add(node.from, node.to, Decoration.replace({
           block: false,
           inclusive: false,
-          widget: new MarkdownImageWidget(spec, node.from, node.to, original),
+          widget: new MarkdownImageWidget(spec, node.from, node.to, original, listInlineLeading),
         }));
       },
     });

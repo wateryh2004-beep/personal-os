@@ -100,6 +100,23 @@ function pathnameFromHref(href: string | null | undefined) {
   return href.split(/[?#]/, 1)[0] || "/";
 }
 
+function CollapsedNavTooltip({ name, pathname, children }: { name: string; pathname: string; children: React.ReactElement }) {
+  const [open, setOpen] = useState(false);
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    if (open) setOpen(false);
+  }
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild onPointerDown={() => setOpen(false)} onClick={() => setOpen(false)}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="right" className="pointer-events-none">{name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function Navigation({ pathname, collapsed, pendingHref, onNavigate, onIntent, groups = desktopNavigationGroups }: NavigationProps) {
   const pendingPathname = pathnameFromHref(pendingHref);
 
@@ -134,7 +151,7 @@ function Navigation({ pathname, collapsed, pendingHref, onNavigate, onIntent, gr
         <span className="navigation-label truncate" aria-hidden={collapsed || undefined}>{name}</span>
       </Link>;
       return collapsed
-        ? <Tooltip key={href}><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{name}</TooltipContent></Tooltip>
+        ? <CollapsedNavTooltip key={href} name={name} pathname={pathname}>{link}</CollapsedNavTooltip>
         : <div key={href}>{link}</div>;
     })}</div>
   </div>)}</NavigationRail>;

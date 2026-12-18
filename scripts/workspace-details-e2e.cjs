@@ -110,13 +110,13 @@ async function goto(page, scene) {
 
       await goto(page, "notes");
       await page.locator(".notes-list-row").first().waitFor();
-      const list = page.getByRole("group", { name: "笔记列表显示方式" });
-      await list.getByRole("button", { name: "列表", exact: true }).click();
-      assert.equal(await page.locator(".notes-list-row p.line-clamp-2").count(), 0);
-      await list.getByRole("button", { name: "摘要", exact: true }).click();
-      assert.equal(await page.locator(".notes-list-row p.line-clamp-2").count(), 3);
+      const switcher = page.getByRole("group", { name: "视图切换" });
+      await switcher.getByRole("button", { name: "卡片视图", exact: true }).click();
+      assert.ok((await page.locator(".notes-grid-card").count()) >= 3);
+      await switcher.getByRole("button", { name: "列表视图", exact: true }).click();
+      assert.ok((await page.locator(".notes-list-row").count()) >= 3);
       await capture("notes-list");
-      result.checks.push("note-excerpt-toggle-keeps-existing-list");
+      result.checks.push("note-view-switcher-keeps-existing-list");
 
       await goto(page, "note-editor");
       await editorReady(page);

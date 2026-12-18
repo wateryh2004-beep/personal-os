@@ -19,22 +19,31 @@ export function markdownSelectionToolbar(openAi?: () => void): Extension {
         toolbar.className = "cm-note-selection-toolbar";
         toolbar.setAttribute("role", "toolbar");
         toolbar.setAttribute("aria-label", "选区快捷格式");
-        const action = (name: string, onClick: () => void) => {
+        const divider = () => {
+          const sep = document.createElement("span");
+          sep.className = "cm-note-selection-divider";
+          sep.setAttribute("aria-hidden", "true");
+          toolbar.append(sep);
+        };
+        const action = (name: string, label: string, onClick: () => void, extraClass?: string) => {
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = name;
+          button.textContent = label;
           button.setAttribute("aria-label", name);
+          button.title = name;
+          if (extraClass) button.className = extraClass;
           button.addEventListener("mousedown", event => event.preventDefault());
           button.addEventListener("click", onClick);
           toolbar.append(button);
         };
-        const format = (name: string, command: StateCommand) =>
-          action(name, () => { command(view); view.focus(); });
-        format("粗体", toggleBold);
-        format("斜体", toggleItalic);
-        format("链接", createMarkdownLink);
-        format("行内代码", toggleInlineCode);
-        format("引用", toggleBlockquote);
+        const format = (name: string, label: string, command: StateCommand, extraClass?: string) =>
+          action(name, label, () => { command(view); view.focus(); }, extraClass);
+        format("粗体", "B", toggleBold, "cm-sel-bold");
+        format("斜体", "I", toggleItalic, "cm-sel-italic");
+        format("行内代码", "</>", toggleInlineCode, "cm-sel-code");
+        format("链接", "链接", createMarkdownLink);
+        format("引用", "引用", toggleBlockquote);
+        divider();
         const colorSelect = (role: "text" | "highlight" | "callout", title: string) => {
           const picker = document.createElement("select");
           picker.setAttribute("aria-label", title);
@@ -50,14 +59,25 @@ export function markdownSelectionToolbar(openAi?: () => void): Extension {
             option.textContent = tone.label;
             picker.append(option);
           }
+          if (role !== "callout") {
+            const clearOpt = document.createElement("option");
+            clearOpt.value = "__clear__";
+            clearOpt.textContent = "清除颜色";
+            picker.append(clearOpt);
+          }
           // Native select supports keyboard and mobile touch. CodeMirror's
           // last selection remains authoritative while this control has focus.
           picker.addEventListener("change", () => {
-            const tone = noteColorTones.find(item => item.id === picker.value)?.id;
-            if (tone) {
-              const command = role === "callout" ? setNoteCallout(tone) : setNoteInlineColor(role, tone);
-              command(view);
+            if (picker.value === "__clear__") {
+              clearNoteInlineColor(view);
               view.focus();
+            } else {
+              const tone = noteColorTones.find(item => item.id === picker.value)?.id;
+              if (tone) {
+                const command = role === "callout" ? setNoteCallout(tone) : setNoteInlineColor(role, tone);
+                command(view);
+                view.focus();
+              }
             }
             picker.value = "";
           });
@@ -66,8 +86,10 @@ export function markdownSelectionToolbar(openAi?: () => void): Extension {
         colorSelect("text", "字色");
         colorSelect("highlight", "高亮");
         colorSelect("callout", "色块");
-        format("清除颜色", clearNoteInlineColor);
-        if (openAi) action("AI", openAi);
+        if (openAi) {
+          divider();
+          action("AI 润色", "✦ AI", openAi, "cm-sel-ai");
+        }
         return { dom: toolbar };
       },
     };

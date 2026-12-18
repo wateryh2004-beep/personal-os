@@ -13,6 +13,8 @@ import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
 import { remarkNoteColors } from "@/features/notes/editor/note-color-syntax";
 import { noteColorElement, noteCalloutHeading, noteColorSanitizeSchema } from "@/features/notes/editor/note-color-sanitize";
+import { PAPER_MOODS, readStoredPaperMood, storePaperMood, type PaperMood } from "@/features/notes/editor/paper-mood";
+import type { FocusDepthMode } from "@/features/notes/editor/markdown-focus-depth";
 import {
   Copy,
   Download,
@@ -36,6 +38,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActionFeedback } from "@/components/shared/action-feedback";
@@ -64,7 +67,7 @@ import {
 // Title/status updates must not force CodeMirror through a React render.
 const VisualMarkdownEditor = memo(dynamic(() => import("@/components/notes/visual-markdown-editor").then((module) => module.VisualMarkdownEditor), {
   ssr: false,
-  loading: () => <div aria-label="正在载入编辑器" className="notes-editor-loading min-h-80 bg-[var(--surface-canvas)]" />,
+  loading: () => <div aria-label="正在载入编辑器" className="notes-editor-loading min-h-80" />,
 }));
 const NoteAiAssistant = dynamic(() => import("@/components/notes/note-assistant-loader").then((module) => module.NoteAssistantLoader), { ssr: false });
 
@@ -72,6 +75,20 @@ type Note = { id: string; title: string; body_markdown: string; revision: number
 type PdfSnapshot = { title: string; body: string };
 type NoteDraftSession = { title: string; body: string; baseRevision: number };
 type SaveState = "已保存" | "有未保存修改" | "正在保存" | "保存失败" | "版本冲突";
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+type FullscreenSurface = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+const FOCUS_DEPTH_OPTIONS: ReadonlyArray<{ id: FocusDepthMode; label: string; hint: string }> = [
+  { id: "full", label: "全文", hint: "全文清晰显示" },
+  { id: "paragraph", label: "段焦", hint: "聚焦当前段落，其余柔和淡化" },
+  { id: "deep", label: "深焦", hint: "深度沉浸当前段落" },
+];
 
 const pdfCloneStyles = `
   .note-pdf-export-preview, .note-pdf-export-preview * { color: #27272a !important; border-color: #e7e5e4 !important; }
@@ -155,10 +172,18 @@ async function copyText(value: string) {
   if (!copied) throw new Error("copy_failed");
 }
 
+function currentFullscreenElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
 export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false }: { note: Note; noteAiDefaultModel: DeepSeekModelId; loadAiPreferences?: boolean }) {
   const paneActive = useWorkbenchActive();
   const headerActionsHost = useContext(NoteHeaderActionsContext);
   const headerActionsTarget = headerActionsHost?.target;
+  const setHostPaperMood = headerActionsHost?.setPaperMood;
+  const setHostTypingQuiet = headerActionsHost?.setTypingQuiet;
   const feedback = useActionFeedback();
   const hydrated = useSyncExternalStore(subscribeToHydration, clientHydrated, serverHydrated);
   const [title, setTitle] = useState(note.title);
@@ -180,12 +205,45 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     window.addEventListener("personal-os:restore-note-position", restore);
     return () => window.removeEventListener("personal-os:restore-note-position", restore);
   }, [note.id, restoreContinuity]);
+
+  const [paperMood, setPaperMoodState] = useState<PaperMood>("warm");
+  const [focusDepth, setFocusDepth] = useState<FocusDepthMode>("full");
+  const [typingQuiet, setTypingQuietState] = useState(false);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const [editorToolsSlot, setEditorToolsSlot] = useState<HTMLDivElement | null>(null);
+  const [focusToolsSlot, setFocusToolsSlot] = useState<HTMLDivElement | null>(null);
+
+  const setPaperMood = useCallback((mood: PaperMood) => {
+    setPaperMoodState(mood);
+    storePaperMood(mood);
+    setHostPaperMood?.(mood);
+  }, [setHostPaperMood]);
+
+  useEffect(() => {
+    const stored = readStoredPaperMood();
+    const timer = window.setTimeout(() => {
+      setPaperMoodState(stored);
+      setHostPaperMood?.(stored);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [setHostPaperMood]);
+
+  const setTypingQuiet = useCallback((quiet: boolean) => {
+    setTypingQuietState(quiet);
+    setHostTypingQuiet?.(quiet);
+  }, [setHostTypingQuiet]);
+
+  useEffect(() => () => { setHostTypingQuiet?.(false); }, [setHostTypingQuiet]);
+
+  const handleTypingActivity = useCallback(() => {
+    setTypingQuiet(true);
+  }, [setTypingQuiet]);
+
   const [titleUndoStack, setTitleUndoStack] = useState<string[]>([]);
   const titleUndoStackRef = useRef<string[]>([]);
   const [state, setState] = useState<SaveState>("已保存");
   const [draftRecoveryUnavailable, setDraftRecoveryUnavailable] = useState(false);
   const [conflictSnapshot, setConflictSnapshot] = useState<NoteDraftSession | null>(null);
-  // undefined = closed; null = open history; string = open a specific version.
   const [historyRequest, setHistoryRequest] = useState<string | null | undefined>(undefined);
   const [lastSavedAt, setLastSavedAt] = useState(note.last_saved_at);
   const [editVersion, setEditVersion] = useState(0);
@@ -193,6 +251,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const nativeFullscreenOwnedRef = useRef(false);
   const noteAiPanel = useWorkspacePanel(`note-ai:${note.id}`);
   const [aiVisited, setAiVisited] = useState(false);
   const openAi = useCallback(() => { setAiVisited(true); noteAiPanel.open(); }, [noteAiPanel]);
@@ -219,6 +278,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
   const pendingDraftRef = useRef<NoteDraftSession | null>(null);
   const draftTimerRef = useRef<number | null>(null);
   const noteSessionKey = `notes:draft:${note.id}`;
+
   useEffect(() => {
     const open = (event: Event) => {
       if (!(event instanceof CustomEvent) || event.detail?.noteId !== note.id) return;
@@ -232,7 +292,6 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     knownRemoteRevisionRef.current = Math.max(knownRemoteRevisionRef.current, note.revision);
     if (note.revision <= revisionRef.current) return;
     if (isDirtyRef.current) {
-      // Keep the optimistic revision unchanged so a subsequent save cannot overwrite remote edits.
       const timer = window.setTimeout(() => setState("版本冲突"), 0);
       return () => window.clearTimeout(timer);
     }
@@ -413,15 +472,29 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
       flush();
     };
   }, [flushDraft, save]);
-  useEffect(() => { const update = () => setIsFullscreen(document.fullscreenElement === editorSurfaceRef.current); document.addEventListener("fullscreenchange", update); return () => document.removeEventListener("fullscreenchange", update); }, []);
+
+  // Listen to both standard and Safari webkit fullscreen changes so Esc in OS
+  // fullscreen exits immersive focus mode in one seamless step without remounting.
   useEffect(() => {
-    if (!isFallbackFullscreen) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) setIsFallbackFullscreen(false);
+    const update = () => {
+      const active = currentFullscreenElement() === editorSurfaceRef.current;
+      setIsFullscreen(active);
+      if (active) {
+        nativeFullscreenOwnedRef.current = true;
+      } else if (nativeFullscreenOwnedRef.current) {
+        nativeFullscreenOwnedRef.current = false;
+        setFocusMode(false);
+        setIsFallbackFullscreen(false);
+      }
     };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [isFallbackFullscreen]);
+    document.addEventListener("fullscreenchange", update);
+    document.addEventListener("webkitfullscreenchange", update);
+    return () => {
+      document.removeEventListener("fullscreenchange", update);
+      document.removeEventListener("webkitfullscreenchange", update);
+    };
+  }, []);
+
   useEffect(() => {
     if (!pdfSnapshot || !pdfPreviewRef.current) return;
     let cancelled = false;
@@ -518,6 +591,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
       return { ok: false, message: "恢复前快照保存失败，原文未被修改。请检查网络后重试。" };
     }
   }, [dirty, feedback, note.id, replaceBody, state, navigatorTitlePublisher]);
+
   const prepareAiApply = useCallback(async (input: AiApplicationInput): Promise<{ ok: boolean; message: string }> => {
     const check = () => noteAiApplyBlocker({
       ...input,
@@ -561,8 +635,6 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
       saveInProgress: Boolean(saveInFlightRef.current),
     })) return false;
     if (resolved.title.length > 240 || resolved.body.length > 200_000) return false;
-    // Explicit user confirmation is the only path that advances the baseline.
-    // A subsequent concurrent update is still rejected by saveNote's CAS.
     revisionRef.current = resolved.revision;
     knownRemoteRevisionRef.current = Math.max(knownRemoteRevisionRef.current, resolved.revision);
     setTitle(resolved.title);
@@ -572,7 +644,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     setConflictSnapshot(null);
     return true;
   }, [dirty, replaceBody, state, navigatorTitlePublisher]);
-  // AI 生成标题：直接替换标题，旧标题压栈供撤回（支持连续多次生成逐步撤回）。
+
   const handleAiReplaceTitle = useCallback((newTitle: string, original: Pick<AiApplicationInput, "expectedRevision" | "expectedTitle" | "expectedBody">): boolean => {
     if (isDirtyRef.current || saveInFlightRef.current || knownRemoteRevisionRef.current !== original.expectedRevision || revisionRef.current !== original.expectedRevision || latestContentRef.current.title !== original.expectedTitle || latestContentRef.current.body !== original.expectedBody) return false;
     const next = newTitle
@@ -588,6 +660,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     dirty(next, latestContentRef.current.body);
     return true;
   }, [dirty, title, navigatorTitlePublisher]);
+
   const handleAiUndoTitle = useCallback(() => {
     const stack = titleUndoStackRef.current;
     if (!stack.length) return;
@@ -598,12 +671,63 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     navigatorTitlePublisher.publishNow(prev);
     dirty(prev, latestContentRef.current.body);
   }, [dirty, navigatorTitlePublisher]);
+
   const isExporting = Boolean(pdfSnapshot);
   const fullscreenActive = isFullscreen || isFallbackFullscreen;
+
+  const exitFocusAndFullscreen = useCallback(async () => {
+    nativeFullscreenOwnedRef.current = false;
+    setFocusMode(false);
+    setIsFallbackFullscreen(false);
+    setTypingQuiet(false);
+    const doc = document as FullscreenDocument;
+    try {
+      if (doc.fullscreenElement && doc.exitFullscreen) {
+        await doc.exitFullscreen();
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      }
+    } catch {
+      /* Already exited or restricted. */
+    }
+  }, [setTypingQuiet]);
+
+  const enterFocusAndFullscreen = useCallback(async () => {
+    if (reading) switchReading(false);
+    noteAiPanel.close();
+    setFocusMode(true);
+    setTypingQuiet(false);
+    const surface = editorSurfaceRef.current as FullscreenSurface | null;
+    if (!surface) {
+      setIsFallbackFullscreen(true);
+      return;
+    }
+    try {
+      if (surface.requestFullscreen) {
+        await surface.requestFullscreen();
+      } else if (surface.webkitRequestFullscreen) {
+        await surface.webkitRequestFullscreen();
+      } else {
+        setIsFallbackFullscreen(true);
+      }
+    } catch {
+      setIsFallbackFullscreen(true);
+    }
+  }, [noteAiPanel, reading, setTypingQuiet, switchReading]);
+
+  const toggleFocusMode = useCallback(() => {
+    if (focusMode || fullscreenActive) {
+      void exitFocusAndFullscreen();
+    } else {
+      void enterFocusAndFullscreen();
+    }
+  }, [enterFocusAndFullscreen, exitFocusAndFullscreen, focusMode, fullscreenActive]);
+
   useEffect(() => {
     if (wasFullscreen.current && !fullscreenActive) fullscreenTriggerRef.current?.focus();
     wasFullscreen.current = fullscreenActive;
   }, [fullscreenActive]);
+
   // Focus overlays the current editor in-place. CodeMirror, drafts, history,
   // selection and scroll state are never unmounted or copied to another editor.
   useEffect(() => {
@@ -613,23 +737,47 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     const frame = window.requestAnimationFrame(() => fullscreenTriggerRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [focusMode]);
+
   useEffect(() => {
-    if (!focusMode) return;
+    if (!focusMode && !isFallbackFullscreen) return;
     const escapeFocus = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
-        setFocusMode(false);
+        void exitFocusAndFullscreen();
       }
     };
     window.addEventListener("keydown", escapeFocus);
     return () => window.removeEventListener("keydown", escapeFocus);
-  }, [focusMode]);
+  }, [exitFocusAndFullscreen, focusMode, isFallbackFullscreen]);
+
+  // ⌘⇧F / Ctrl+Shift+F toggles true OS fullscreen focus writing.
+  useEffect(() => {
+    if (!paneActive) return;
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        toggleFocusMode();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [paneActive, toggleFocusMode]);
+
   // Browser-local clock formatting starts after hydration; SSR and its first
   // client pass share the truthful, timezone-independent saved state.
   const statusLabel = state === "已保存" && hydrated ? savedTimeLabel(lastSavedAt) : state;
   const saveHasError = state === "保存失败" || state === "版本冲突";
   const saveNeedsAttention = state === "有未保存修改";
+  const saveTone: "saved" | "dirty" | "saving" | "error" = saveHasError
+    ? "error"
+    : state === "正在保存"
+      ? "saving"
+      : saveNeedsAttention
+        ? "dirty"
+        : "saved";
   const aiGenerated = isAiGeneratedNote(contentOrigin);
+
   const toggleContentOrigin = () => {
     const next = aiGenerated ? "human" : "ai_generated";
     setContentOrigin(next);
@@ -648,32 +796,7 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
       }
     });
   };
-  const toggleFocusMode = () => {
-    if (focusMode) { setFocusMode(false); return; }
-    if (reading) switchReading(false);
-    noteAiPanel.close();
-    setFocusMode(true);
-  };
-  const toggleFullscreen = async () => {
-    if (isFallbackFullscreen) {
-      setIsFallbackFullscreen(false);
-      return;
-    }
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-      return;
-    }
-    const surface = editorSurfaceRef.current;
-    if (!surface?.requestFullscreen) {
-      setIsFallbackFullscreen(true);
-      return;
-    }
-    try {
-      await surface.requestFullscreen();
-    } catch {
-      setIsFallbackFullscreen(true);
-    }
-  };
+
   const copyFullNote = async () => {
     const text = [title.trim(), body].filter(Boolean).join("\n\n");
     try {
@@ -697,33 +820,112 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
     feedback.show({ message, tone: error ? "error" : "success" });
   }, [feedback]);
   const startPdfExport = () => setPdfSnapshot({ title: title || "无标题笔记", body });
+
+  const paperMoodPicker = (
+    <div role="radiogroup" aria-label="纸面氛围" className="notes-mood-dots flex items-center gap-0.5">
+      {PAPER_MOODS.map((mood) => {
+        const active = paperMood === mood.id;
+        return (
+          <button
+            key={mood.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={mood.label}
+            title={mood.label}
+            onClick={() => setPaperMood(mood.id)}
+            className="notes-mood-dot-btn pressable inline-flex size-7 items-center justify-center rounded-full max-md:size-9"
+            data-active={active || undefined}
+          >
+            <span
+              aria-hidden="true"
+              className="notes-mood-dot-swatch"
+              style={{ backgroundColor: mood.swatch, borderColor: mood.ring }}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const focusDepthPicker = (
+    <div role="group" aria-label="景深聚焦" className="notes-depth-group hidden items-center rounded-[9px] p-0.5 sm:inline-flex">
+      {FOCUS_DEPTH_OPTIONS.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={focusDepth === option.id}
+          title={option.hint}
+          onClick={() => setFocusDepth(option.id)}
+          className="notes-depth-pill pressable rounded-[7px] px-2 py-1 text-[12px] font-medium"
+          data-active={focusDepth === option.id || undefined}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const handleSurfacePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    if (!typingQuiet) return;
+    const prev = lastPointerRef.current;
+    if (!prev) {
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    if (Math.hypot(event.clientX - prev.x, event.clientY - prev.y) > 8) {
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      setTypingQuiet(false);
+    }
+  };
+
   // Portal existing actions into the document chrome without remounting CodeMirror.
   // Native fullscreen cannot show nodes outside the fullscreen editor surface.
   const headerActions = (
-    <div className="notes-editor-actions flex min-h-11 flex-wrap items-center gap-1">
-      <div role="group" aria-label="笔记阅读方式" data-mode={reading ? "reading" : "editing"} className="notes-mode-control mr-auto flex shrink-0 gap-1 md:mr-3">
-        <button type="button" aria-label="编辑" aria-pressed={!reading} onClick={() => switchReading(false)} className={`pressable inline-flex min-h-11 items-center gap-1.5 rounded-[9px] px-2.5 text-[13px] ${!reading ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"}`}><PenLine aria-hidden="true" className="size-4" /><span className="notes-mode-label">编辑</span></button>
-        <button type="button" aria-label="阅读" aria-pressed={reading} onClick={() => switchReading(true)} className={`pressable inline-flex min-h-11 items-center gap-1.5 rounded-[9px] px-2.5 text-[13px] ${reading ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"}`}><BookOpen aria-hidden="true" className="size-4" /><span className="notes-mode-label">阅读</span></button>
+    <div
+      className="notes-editor-actions flex min-h-11 flex-wrap items-center gap-1"
+      onMouseEnter={() => setTypingQuiet(false)}
+      onFocus={() => setTypingQuiet(false)}
+    >
+      <div role="group" aria-label="笔记阅读方式" data-mode={reading ? "reading" : "editing"} className="notes-mode-control mr-auto flex shrink-0 gap-0.5 md:mr-2">
+        <button type="button" aria-label="编辑" aria-pressed={!reading} onClick={() => switchReading(false)} className="pressable inline-flex min-h-8 items-center gap-1 rounded-[7px] px-2 text-[12px] max-md:min-h-10"><PenLine aria-hidden="true" className="size-3.5" /><span className="notes-mode-label">编辑</span></button>
+        <button type="button" aria-label="阅读" aria-pressed={reading} onClick={() => switchReading(true)} className="pressable inline-flex min-h-8 items-center gap-1 rounded-[7px] px-2 text-[12px] max-md:min-h-10"><BookOpen aria-hidden="true" className="size-3.5" /><span className="notes-mode-label">阅读</span></button>
       </div>
-      <span aria-live="polite" title={statusLabel} className={`notes-save-status order-last basis-full pt-1 text-[12px] tabular-nums md:order-none md:mr-auto md:basis-auto md:pt-0 ${saveHasError ? "text-[var(--danger)]" : saveNeedsAttention ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"}`}>
+      <span aria-live="polite" title={statusLabel} className={`notes-save-status sr-only ${saveHasError ? "text-[var(--danger)]" : saveNeedsAttention ? "text-[var(--warning)]" : ""}`}>
         {statusLabel}
       </span>
-      <Button variant={state === "已保存" ? "ghost" : "outline"} size="sm" className="notes-save-button max-md:size-11 max-md:px-0" onClick={() => { flushDraft(); void save(); }} aria-label={`立即保存，当前状态：${statusLabel}`} title="立即保存">
-        <SaveIcon aria-hidden="true" /><span className="notes-action-label hidden lg:inline">保存</span>
+      {!reading ? focusDepthPicker : null}
+      {paperMoodPicker}
+      {!reading ? <div ref={setEditorToolsSlot} className="notes-editor-tools-slot flex items-center gap-0.5" /> : null}
+      <Button variant={state === "已保存" ? "ghost" : "outline"} size="sm" className="notes-save-button notes-chrome-btn max-md:size-11 max-md:px-0" onClick={() => { flushDraft(); void save(); }} aria-label={`立即保存，当前状态：${statusLabel}`} title={`立即保存（${statusLabel}）`}>
+        <SaveIcon aria-hidden="true" className="size-4" /><span className="notes-action-label hidden xl:inline">保存</span>
       </Button>
-      <Button variant="ghost" size="sm" className="notes-ai-button max-md:size-11 max-md:px-0" disabled={aiGenerated} onClick={toggleAi} aria-label={aiGenerated ? "AI 生成内容不会作为 AI 上下文读取" : "打开笔记 AI"} title="笔记 AI" aria-pressed={noteAiPanel.isOpen}>
-        <Sparkles aria-hidden="true" /><span className="notes-action-label hidden lg:inline">AI</span>
+      <Button variant="ghost" size="sm" className="notes-ai-button notes-chrome-btn max-md:size-11 max-md:px-0" disabled={aiGenerated} onClick={toggleAi} aria-label={aiGenerated ? "AI 生成内容不会作为 AI 上下文读取" : "打开笔记 AI"} title="笔记 AI" aria-pressed={noteAiPanel.isOpen}>
+        <Sparkles aria-hidden="true" className="size-4" /><span className="notes-action-label hidden xl:inline">AI</span>
       </Button>
-      <Button ref={fullscreenTriggerRef} variant="ghost" size="sm" className="notes-focus-button max-md:size-11 max-md:px-0" onClick={toggleFocusMode} aria-label="进入专注" title="专注写作">
-        <Maximize2 aria-hidden="true" /><span className="notes-action-label hidden lg:inline">专注</span>
+      <Button ref={fullscreenTriggerRef} variant="ghost" size="sm" className="notes-focus-button notes-chrome-btn max-md:size-11 max-md:px-0" onClick={toggleFocusMode} aria-label="进入专注" title="全屏专注（⌘⇧F）">
+        <Maximize2 aria-hidden="true" className="size-4" /><span className="notes-action-label hidden lg:inline">全屏</span>
       </Button>
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="notes-more-button max-md:size-11" aria-label="更多笔记操作" title="更多笔记操作"><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="notes-more-button notes-chrome-btn max-md:size-11" aria-label="更多笔记操作" title="更多笔记操作"><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" portalContainer={fullscreenActive ? editorPortalContainer : undefined}>
           <DropdownMenuItem onSelect={() => switchReading(!reading)}>{reading ? <PenLine aria-hidden="true" /> : <BookOpen aria-hidden="true" />}{reading ? "切换到编辑" : "切换到阅读"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => { flushDraft(); void save(); }}><SaveIcon aria-hidden="true" />立即保存</DropdownMenuItem>
           <DropdownMenuItem disabled={aiGenerated} onSelect={toggleAi}><Sparkles aria-hidden="true" />打开笔记 AI</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void toggleFullscreen()}>{fullscreenActive ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{fullscreenActive ? "退出浏览器全屏" : "进入浏览器全屏"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={toggleFocusMode}>{fullscreenActive || focusMode ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{fullscreenActive || focusMode ? "退出全屏专注" : "全屏专注（⌘⇧F）"}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {PAPER_MOODS.map((mood) => (
+            <DropdownMenuItem key={mood.id} onSelect={() => setPaperMood(mood.id)}>
+              纸面：{mood.label}{paperMood === mood.id ? " ✓" : ""}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          {FOCUS_DEPTH_OPTIONS.map((option) => (
+            <DropdownMenuItem key={option.id} onSelect={() => setFocusDepth(option.id)}>
+              景深：{option.label}{focusDepth === option.id ? " ✓" : ""}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setHistoryRequest(null)}><History aria-hidden="true" />对比与恢复历史版本</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void copyCurrentNoteReference()}><Link2 aria-hidden="true" />复制笔记引用</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void copyFullNote()}><Copy aria-hidden="true" />复制全文</DropdownMenuItem>
@@ -742,55 +944,52 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
   );
 
   const focusToolbar = (
-    <div role="toolbar" aria-label="专注写作操作" className="notes-editor-actions flex min-h-11 w-full items-center justify-end gap-2">
-      <span role="status" aria-live="polite" className={`mr-auto text-[12px] tabular-nums ${saveHasError ? "text-[var(--danger)]" : saveNeedsAttention ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"}`}>
+    <div
+      role="toolbar"
+      aria-label="专注写作操作"
+      className="notes-focus-topbar notes-editor-actions flex min-h-12 w-full items-center justify-end gap-2 px-4 md:px-8"
+      onMouseEnter={() => setTypingQuiet(false)}
+      onFocus={() => setTypingQuiet(false)}
+    >
+      <span role="status" aria-live="polite" className={`mr-auto text-[12px] tabular-nums ${saveHasError ? "text-[var(--danger)]" : saveNeedsAttention ? "text-[var(--warning)]" : "notes-paper-muted"}`}>
         {statusLabel}
       </span>
-      <Button variant="ghost" size="sm" onClick={() => { flushDraft(); void save(); }} aria-label="专注模式立即保存" className="min-h-11">
-        <SaveIcon aria-hidden="true" /><span>保存</span>
+      {focusDepthPicker}
+      {paperMoodPicker}
+      <div ref={setFocusToolsSlot} className="notes-editor-tools-slot flex items-center gap-0.5" />
+      <Button variant="ghost" size="sm" onClick={() => { flushDraft(); void save(); }} aria-label="专注模式立即保存" className="notes-chrome-btn min-h-9 max-md:min-h-11">
+        <SaveIcon aria-hidden="true" className="size-4" /><span>保存</span>
       </Button>
-      <Button variant="outline" size="sm" onClick={() => setFocusMode(false)} aria-label="退出专注模式" className="min-h-11">
-        <Minimize2 aria-hidden="true" /><span>退出专注</span>
+      <Button variant="outline" size="sm" onClick={() => void exitFocusAndFullscreen()} aria-label="退出专注模式" className="notes-chrome-btn min-h-9 max-md:min-h-11">
+        <Minimize2 aria-hidden="true" className="size-4" /><span>退出全屏</span>
       </Button>
     </div>
   );
 
+  const activeToolsTarget = focusMode || fullscreenActive ? focusToolsSlot : editorToolsSlot;
+
   return (
-    <section data-note-editor-id={note.id} data-note-mode={reading ? "reading" : "editing"} data-focus-mode={focusMode ? "on" : "off"}
+    <section
+      data-note-editor-id={note.id}
+      data-note-mode={reading ? "reading" : "editing"}
+      data-focus-mode={focusMode ? "on" : "off"}
+      data-paper-mood={paperMood}
+      data-typing-quiet={typingQuiet && !saveHasError ? "true" : "false"}
       ref={attachEditorSurface}
-      className={`notes-editor-surface flex h-full min-w-0 overflow-hidden bg-[var(--surface-canvas)] motion-reduce:transition-none ${focusMode || isFallbackFullscreen ? "fixed inset-0 z-[80] h-[var(--app-viewport-height)]" : ""}`}
+      onPointerMove={handleSurfacePointerMove}
+      className={`notes-editor-surface flex h-full min-w-0 overflow-hidden motion-reduce:transition-none ${focusMode || isFallbackFullscreen ? "fixed inset-0 z-[80] h-[var(--app-viewport-height)]" : ""}`}
     >
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="notes-editor-toolbar flex shrink-0 flex-col gap-0 border-b border-[var(--separator)] bg-[var(--surface-canvas)] px-5 py-1 md:px-8">
-          <div className="notes-editor-title-row mx-auto flex min-h-10 w-full min-w-0 max-w-[720px] items-center gap-2">
-            {aiGenerated ? <span title="AI 生成内容不会被 AI 读取为背景" className="shrink-0 text-[12px] text-[var(--accent)]"><Sparkles aria-label="AI 生成内容" className="size-4" /></span> : null}
-            <NoteTitleMotion noteId={note.id} className="flex-1" editableTitle={note.title}><input
-              aria-label="笔记标题"
-              hidden={reading}
-              readOnly={reading}
-              value={title}
-              onBlur={() => navigatorTitlePublisher.flush()}
-              onChange={(event) => {
-                const nextTitle = event.target.value;
-                // 手动编辑标题后 AI 标题的撤回栈失效，避免撤回覆盖手动修改。
-                titleUndoStackRef.current = [];
-                setTitleUndoStack([]);
-                setTitle(nextTitle);
-                navigatorTitlePublisher.queue(nextTitle);
-                dirty(nextTitle, latestContentRef.current.body);
-              }}
-              className="notes-title-input w-full min-w-0 rounded-[var(--radius-sm)] bg-transparent py-1 font-[family-name:var(--font-serif)] text-[28px] font-normal leading-[1.4] tracking-[-0.015em] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] md:text-[32px]"
-              placeholder="无标题笔记"
-            />
-            {reading ? <h1 className="notes-reading-title min-w-0 break-words py-1">{title || "无标题笔记"}</h1> : null}</NoteTitleMotion>
+      <div className="notes-editor-canvas flex min-w-0 flex-1 flex-col">
+        {focusMode ? focusToolbar : ((!headerActionsHost || fullscreenActive) ? (
+          <div className="notes-standalone-header flex shrink-0 items-center justify-end px-5 py-1.5 md:px-8">
+            {headerActions}
           </div>
-          {focusMode ? focusToolbar : ((!headerActionsHost || fullscreenActive) ? headerActions : null)}
-        </div>
+        ) : null)}
         {saveHasError ? (
           <div
-            role={saveHasError ? "alert" : "status"}
+            role="alert"
             aria-live="polite"
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--separator)] bg-[var(--danger-soft)] px-3 py-[5px] text-[12px] leading-5 text-[var(--danger)]"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--separator)] bg-[var(--danger-soft)] px-4 py-[6px] text-[12px] leading-5 text-[var(--danger)]"
           >
             <span>{state === "保存失败"
               ? draftRecoveryUnavailable
@@ -805,13 +1004,36 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
           </div>
         ) : null}
         {draftRecoveryUnavailable ? (
-          <div role="status" className="flex flex-wrap items-center gap-2 border-b border-[var(--separator)] bg-[var(--warning-soft)] px-3 py-2 text-[12px] text-[var(--warning)]">
+          <div role="status" className="flex flex-wrap items-center gap-2 border-b border-[var(--separator)] bg-[var(--warning-soft)] px-4 py-2 text-[12px] text-[var(--warning)]">
             本机恢复草稿不可用，刷新或关闭标签页可能丢失未保存的内容。
             <button type="button" onClick={() => void copyFullNote()} className="pressable min-h-8 px-2 font-medium underline underline-offset-2">复制当前草稿</button>
           </div>
         ) : null}
+        <div className="notes-editor-toolbar flex shrink-0 flex-col gap-0">
+          <div className="notes-editor-title-row mx-auto flex w-full min-w-0 items-center gap-2">
+            {aiGenerated ? <span title="AI 生成内容不会被 AI 读取为背景" className="shrink-0 text-[12px] text-[var(--note-paper-accent,var(--accent))]"><Sparkles aria-label="AI 生成内容" className="size-4" /></span> : null}
+            <NoteTitleMotion noteId={note.id} className="flex-1" editableTitle={note.title}><input
+              aria-label="笔记标题"
+              hidden={reading}
+              readOnly={reading}
+              value={title}
+              onBlur={() => navigatorTitlePublisher.flush()}
+              onChange={(event) => {
+                const nextTitle = event.target.value;
+                titleUndoStackRef.current = [];
+                setTitleUndoStack([]);
+                setTitle(nextTitle);
+                navigatorTitlePublisher.queue(nextTitle);
+                dirty(nextTitle, latestContentRef.current.body);
+              }}
+              className="notes-title-input w-full min-w-0 rounded-[var(--radius-sm)] bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--note-paper-accent,var(--accent))]"
+              placeholder="无标题笔记"
+            />
+            {reading ? <h1 className="notes-reading-title min-w-0 break-words">{title || "无标题笔记"}</h1> : null}</NoteTitleMotion>
+          </div>
+        </div>
         {/* Keep CodeMirror and its undo/selection/scroll state mounted in both views. */}
-        <div hidden={reading} className="notes-document-body min-h-0 flex-1 overflow-hidden bg-[var(--surface-canvas)]">
+        <div hidden={reading} className="notes-document-body min-h-0 flex-1 overflow-hidden">
           <VisualMarkdownEditor
             markdown={body}
             contentRevision={bodyRevision}
@@ -823,6 +1045,12 @@ export function NoteEditor({ note, noteAiDefaultModel, loadAiPreferences = false
             onOpenAi={aiGenerated ? undefined : openAi}
             onSelectionChange={setSelection}
             onChange={handleBodyChange}
+            focusDepth={focusDepth}
+            typewriterScroll={focusDepth !== "full" || focusMode}
+            onTypingActivity={handleTypingActivity}
+            controlsPortalTarget={activeToolsTarget}
+            saveStatusLabel={statusLabel}
+            saveStatusTone={saveTone}
           />
         </div>
         {reading ? <div className="notes-document-body min-h-0 flex-1 overflow-hidden"><NoteReadingView body={body} paneRef={readingPaneRef} onScroll={rememberReading} /></div> : null}

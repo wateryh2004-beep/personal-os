@@ -55,11 +55,49 @@ const tasks: TodoTask[] = ["核对本周计划", "整理学习笔记", "准备�
   bodyText: "仅用于布局与交互验证的虚构条目", status: "notStarted", importance: index === 0 ? "high" : "normal",
   dueAt: "2026-10-02T09:00:00Z", completedAt: null, lastModifiedAt: null,
 }));
-const notes = ["学习记录", "每周复盘", "想法与灵感"].map((title, index) => ({
-  id: `e2e-polish-note-${index}`, title, excerpt: "用于验证列表间距、文字层级与导航的虚构内容。",
-  updated_at: "2026-10-02T00:00:00Z", pinned_at: null, folder_id: null, content_origin: "manual",
-}));
-const folders = [{ id: "e2e-folder", name: "学习", parent_id: null }];
+const notes = [
+  {
+    id: "10000000-0000-4000-8000-000000000010",
+    title: "学习记录",
+    excerpt: "梳理核心商圈写字楼租金弹性、资本化率假设与现金流折现敏感性区间。",
+    updated_at: "2026-10-02T09:10:00Z",
+    pinned_at: "2026-10-02T09:10:00Z",
+    folder_id: "e2e-folder",
+    content_origin: "human",
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000011",
+    title: "每周复盘 · 写作心流与精力分配",
+    excerpt: "记录本周深度工作时段产出、碎片信息干扰源与下周优先级收口方案。",
+    updated_at: "2026-10-01T14:20:00Z",
+    pinned_at: "2026-10-01T14:20:00Z",
+    folder_id: "e2e-folder-work",
+    content_origin: "human",
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000012",
+    title: "想法与灵感：极简思想录入机设计准则",
+    excerpt: "去除工具条噪音与多余边框，用字体、间距、暖纸与柔和光丝建立安静秩序。",
+    updated_at: "2026-09-29T18:05:00Z",
+    pinned_at: null,
+    folder_id: "e2e-folder",
+    content_origin: "human",
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000013",
+    title: "阅读摘录 · 结构化写作与表达",
+    excerpt: "先结论后证据，用自然节奏和清晰层级取代密不透风的文字墙。",
+    updated_at: "2026-09-26T11:30:00Z",
+    pinned_at: null,
+    folder_id: null,
+    content_origin: "human",
+  },
+];
+const folders = [
+  { id: "e2e-folder", name: "研究与阅读", parent_id: null },
+  { id: "e2e-folder-work", name: "复盘与计划", parent_id: null },
+  { id: "e2e-folder-sub", name: "行业案例", parent_id: "e2e-folder" },
+];
 const lists = [{ id: "e2e-list", displayName: "日常", isDefault: true }];
 const events: [] = [];
 const categories: [] = [];

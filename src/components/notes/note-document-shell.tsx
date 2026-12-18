@@ -10,8 +10,9 @@ import { lastNotesListSessionKey, notesListHref } from "@/features/notes/navigat
 import { loadWorkspaceSession } from "@/lib/workspace-session";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, PanelRight, ExternalLink, Download, RefreshCw, PanelLeft } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { noteAttachmentUrl, notePdfAttachments, type NoteAttachment } from "@/features/notes/attachments";
+import type { PaperMood } from "@/features/notes/editor/paper-mood";
 import { NotePaperMotion, NotesSurfaceMotion } from "./notes-motion";
 import { NotesNavigationContext } from "./notes-navigation-context";
 import { NoteHeaderActionsContext } from "./note-header-actions-context";
@@ -33,6 +34,15 @@ export function NoteDocumentShell({ noteId, editor, inspector, attachments = [],
   const router = useRouter();
   const openNavigation = useContext(NotesNavigationContext);
   const [headerActionsTarget, setHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
+  const [paperMood, setPaperMood] = useState<PaperMood>("warm");
+  const [typingQuiet, setTypingQuiet] = useState(false);
+
+  const headerContextValue = useMemo(() => ({
+    target: headerActionsTarget,
+    showEditorActions: view === "markdown" || !selectedPdf,
+    setPaperMood,
+    setTypingQuiet,
+  }), [headerActionsTarget, selectedPdf, view]);
 
   useEffect(() => {
     const restore = (event: Event) => {
@@ -53,23 +63,32 @@ export function NoteDocumentShell({ noteId, editor, inspector, attachments = [],
   };
 
   return (
-    <NotesSurfaceMotion><NoteHeaderActionsContext.Provider value={{ target: headerActionsTarget, showEditorActions: view === "markdown" || !selectedPdf }}><section data-note-document-id={noteId} data-note-paper={noteId} data-note-reader-view={view}
-      className="notes-document-shell relative flex h-full min-h-0 overflow-hidden bg-[var(--surface-canvas)]"
+    <NotesSurfaceMotion><NoteHeaderActionsContext.Provider value={headerContextValue}><section
+      data-note-document-id={noteId}
+      data-note-paper={noteId}
+      data-note-reader-view={view}
+      data-paper-mood={paperMood}
+      data-typing-quiet={typingQuiet ? "true" : "false"}
+      className="notes-document-shell relative flex h-full min-h-0 overflow-hidden"
     >
       <NotePaperMotion noteId={noteId} />
       <div className="notes-document-main relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="notes-document-location flex h-11 shrink-0 items-center gap-1 px-2.5">
+        <div
+          className="notes-document-location flex h-12 shrink-0 items-center gap-1 px-3"
+          onMouseEnter={() => setTypingQuiet(false)}
+          onFocus={() => setTypingQuiet(false)}
+        >
           <button
             type="button"
             onClick={returnToNotesList}
-            className="pressable pointer-events-auto inline-flex size-11 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            className="notes-chrome-icon-btn pressable pointer-events-auto inline-flex size-9 items-center justify-center rounded-[var(--radius-md)] max-md:size-11"
             aria-label="返回笔记列表"
           >
             <ChevronLeft className="size-[18px]" aria-hidden="true" />
           </button>
-          {openNavigation ? <button type="button" onClick={openNavigation} aria-label="打开笔记文件" className="pressable inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] md:hidden"><PanelLeft aria-hidden="true" className="size-[18px]" /></button> : null}
+          {openNavigation ? <button type="button" onClick={openNavigation} aria-label="打开笔记文件" className="notes-chrome-icon-btn pressable inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] md:hidden"><PanelLeft aria-hidden="true" className="size-[18px]" /></button> : null}
           <nav aria-label="文档位置" className="min-w-0 flex-1">
-            {location ? <Link href={location.href} title={location.label} aria-label={`返回文件夹：${location.label}`} className="block truncate rounded-[var(--radius-sm)] py-2 text-[12px] leading-7 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{location.label}</Link> : null}
+            {location ? <Link href={location.href} title={location.label} aria-label={`返回文件夹：${location.label}`} className="notes-location-crumb block truncate rounded-[var(--radius-sm)] py-2 text-[12px] leading-7 focus-visible:outline-2 focus-visible:outline-[var(--note-paper-accent,var(--accent))]">{location.label}</Link> : null}
           </nav>
           <div ref={setHeaderActionsTarget} className="notes-header-actions flex min-w-0 shrink-0 items-center gap-1" data-note-header-actions />
           <button
@@ -77,15 +96,16 @@ export function NoteDocumentShell({ noteId, editor, inspector, attachments = [],
             onClick={noteInspector.toggle}
             aria-pressed={noteInspector.isOpen}
             aria-label={noteInspector.isOpen ? "关闭笔记详情" : "打开笔记详情"}
-            className={`pressable pointer-events-auto inline-flex size-11 items-center justify-center rounded-full ${noteInspector.isOpen ? "bg-[var(--surface-selected)] text-[var(--accent)]" : "text-[var(--text-tertiary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
+            title="文档详情与双向关联"
+            className={`notes-chrome-icon-btn pressable pointer-events-auto inline-flex size-9 items-center justify-center rounded-[8px] max-md:size-11 ${noteInspector.isOpen ? "is-active" : ""}`}
           >
             <PanelRight className="size-4" aria-hidden="true" />
           </button>
         </div>
-        {pdfs.length > 0 ? <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--separator)] px-3 md:px-6" role="group" aria-label="文档阅读方式">
-          <button type="button" aria-pressed={view === "markdown"} onClick={() => { setEditorVisited(true); setView("markdown"); }} className={`pressable rounded-[8px] px-3 py-1.5 text-[12px] ${view === "markdown" ? "bg-[var(--surface-selected)] text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"}`}>正文</button>
-          <button type="button" aria-pressed={view === "pdf"} onClick={() => { setPdfVisited(true); setView("pdf"); }} className={`pressable rounded-[8px] px-3 py-1.5 text-[12px] ${view === "pdf" ? "bg-[var(--surface-selected)] text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"}`}>PDF</button>
-          <span className="ml-2 hidden truncate text-[12px] text-[var(--text-tertiary)] sm:block">{selectedPdf?.role === "pdf_snapshot" ? "飞书导入时的原始排版" : selectedPdf?.title}</span>
+        {pdfs.length > 0 ? <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--note-paper-sep,var(--separator))] px-3 md:px-6" role="group" aria-label="文档阅读方式">
+          <button type="button" aria-pressed={view === "markdown"} onClick={() => { setEditorVisited(true); setView("markdown"); }} className={`pressable rounded-[8px] px-3 py-1.5 text-[12px] ${view === "markdown" ? "bg-[var(--note-paper-accent-soft,var(--surface-selected))] text-[var(--note-paper-accent,var(--accent))]" : "notes-paper-muted hover:bg-[var(--note-paper-hover,var(--surface-hover))]"}`}>正文</button>
+          <button type="button" aria-pressed={view === "pdf"} onClick={() => { setPdfVisited(true); setView("pdf"); }} className={`pressable rounded-[8px] px-3 py-1.5 text-[12px] ${view === "pdf" ? "bg-[var(--note-paper-accent-soft,var(--surface-selected))] text-[var(--note-paper-accent,var(--accent))]" : "notes-paper-muted hover:bg-[var(--note-paper-hover,var(--surface-hover))]"}`}>PDF</button>
+          <span className="notes-paper-muted ml-2 hidden truncate text-[12px] sm:block">{selectedPdf?.role === "pdf_snapshot" ? "飞书导入时的原始排版" : selectedPdf?.title}</span>
         </div> : null}
         {/* Keep the editor mounted so drafts and in-flight autosaves survive view changes. */}
         <div className="notes-document-editor-slot min-h-0 flex-1" hidden={view === "pdf" && !!selectedPdf}><WorkbenchActivityContext.Provider value={paneActive && (view === "markdown" || !selectedPdf)}>{editorVisited || !selectedPdf ? editor : null}</WorkbenchActivityContext.Provider></div>
@@ -103,7 +123,7 @@ export function NoteDocumentShell({ noteId, editor, inspector, attachments = [],
       </div>
       <Inspector
         open={noteInspector.isOpen}
-        title="笔记详情"
+        title="详情与关联"
         onClose={noteInspector.close}
         className="notes-inspector"
       >
